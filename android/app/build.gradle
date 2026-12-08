@@ -1,0 +1,39 @@
+// Prism Remote for Android: the phone page of Prism (Remote / Stream, lyrics, visualizers) in an app that keeps playing with the screen off.
+// No libraries: plain Android (WebView, MediaSession, a media-playback foreground service).
+plugins { id 'com.android.application' }
+
+def env = System.getenv()
+def signed = env['PRISM_KEYSTORE'] && new File(env['PRISM_KEYSTORE']).exists()
+
+android {
+    namespace 'com.prism.remote'
+    compileSdk 34
+    defaultConfig {
+        applicationId 'com.prism.remote'
+        minSdk 26
+        targetSdk 34
+        versionCode((env['PRISM_VERSION_CODE'] ?: '1') as int)
+        versionName env['PRISM_VERSION_NAME'] ?: '2.3.4'
+    }
+    signingConfigs {
+        // release key from the environment (GitHub Actions secrets); without it the release build is signed with the debug key
+        if (signed) {
+            release {
+                storeFile file(env['PRISM_KEYSTORE'])
+                storePassword env['PRISM_KEYSTORE_PASSWORD']
+                keyAlias env['PRISM_KEY_ALIAS']
+                keyPassword env['PRISM_KEY_PASSWORD']
+            }
+        }
+    }
+    buildTypes {
+        release {
+            minifyEnabled false
+            signingConfig signed ? signingConfigs.release : signingConfigs.debug
+        }
+    }
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+}
