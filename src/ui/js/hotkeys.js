@@ -14,6 +14,8 @@ export const ACTIONS = [
   { id: 'stopafter', label: 'Stop after current track', def: '' },
   { id: 'lyrics', label: 'Lyrics on the cover', def: 'L' },
   { id: 'fullscreen', label: 'Fullscreen lyrics', def: 'F' },
+  { id: 'lyricsearlier', label: 'Lyrics timing: lines 0.1 s earlier', def: 'Alt+ArrowUp' },
+  { id: 'lyricslater', label: 'Lyrics timing: lines 0.1 s later', def: 'Alt+ArrowDown' },
   { id: 'recap', label: 'Last.fm recap', def: 'R' },
   { id: 'filter', label: 'Search the library', def: 'Ctrl+F' },
   { id: 'newplaylist', label: 'New playlist', def: 'Ctrl+N' },

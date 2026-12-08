@@ -15,7 +15,8 @@ const { NativeEngine } = require('./native');
 const { Scrobbler } = require('./scrobbler');
 const { DiskCache, warmFile } = require('./cache');
 const { HeadCache } = require('./headcache');
-const { LyricsService } = require('./lyrics');
+const { LyricsService, toLrc } = require('./lyrics');
+const { RemoteService, hashPassword } = require('./remote');
 const { RecapService, RecapError } = require('./recap');
 const { CoverService } = require('./covers');
 const { ArtService, albumKey } = require('./art');
@@ -26,19 +27,30 @@ const { JsonStore } = require('./store');
 const DEFAULT_SETTINGS = {
   folders: [],                 // [{path, enabled}] - the ONLY places Prism ever looks for music
   watchFolders: true,          // rescan automatically when files in those folders change
+  sacd: { area: 'stereo' },    // SACD images (.iso): which area becomes tracks: stereo (the multichannel one when there is no stereo area) | multichannel | both
   dynamicColors: true,         // legacy switch: false = black & white
   appearance: { colors: 'standard', look: 'flat', perf: 'balanced', blur: 'cover', blurAmount: 1 },   // colors: standard | vivid | super | mono   look: flat | pastel | glass | frost   perf: visualiser quality smooth | balanced | light   blur: off | cover (the blurred album cover behind the window)   blurAmount: 0 soft | 1 medium | 2 strong
   replayGain: 'off',           // off | track | album
+  downmix: 'standard',         // more than 2 channels -> stereo: standard | lfe (with the bass channel) | dplii (Dolby Pro Logic II, for surround receivers)
   rg: { preamp: 0, fallback: 0, preventClipping: true },
-  output: { mode: 'web', webDeviceId: '', deviceId: '', matchRate: true, bits: 0, bufferMs: 0 },   // mode: web | exclusive | shared
+  output: { mode: 'web', webDeviceId: '', deviceId: '', matchRate: true, bits: 0, bufferMs: 0, dsd: { mode: 'pcm', pcmRate: 0, lowpass: 0 } },   // mode: web | exclusive | shared; dsd.mode: pcm | dop (DSD over PCM, exclusive), dsd.pcmRate: 0 auto | 88200 | 176400 | 352800, dsd.lowpass: 0 | 50000 | 30000
   eq: { enabled: false, preamp: 0, gains: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0], preset: 'Flat', autoPreamp: true },
   dj: { on: false, mode: 'all', genres: [], artists: [], style: 'balanced', crossfade: 6 },      // the music DJ (ribbon): what to mix, how, and how long tracks overlap
   cache: { prefetch: true, maxHeadMB: 512, maxCoverMB: 256, maxBackdropMB: 160 },   // smart caching: pre-decoded track starts, cover thumbnails, blurred backgrounds
   art: { auto: false, saveToFolder: false },                // download missing album art (MusicBrainz / Cover Art Archive, Deezer, iTunes); saveToFolder = also write cover.jpg next to the music
   hotkeys: {},                 // action id -> key combination ('' = unassigned); see ui/js/hotkeys.js
   hotkeyGlobal: false,         // register the global ones system-wide (desktop app)
+  stats: { source: 'auto' },   // play counts shown (side panel, columns): auto (Last.fm when connected, else this PC) | lastfm | local | both (Last.fm + plays here it does not have yet)
+  // Discord Rich Presence (desktop app): appId = the user's Discord application (discord.com/developers); time = elapsed | remaining | off;
+  // details / state = what the two lines say ({title} {artist} {album} {year} {albumArtist} {genre}); cover = look the album cover up on iTunes (Discord only shows web pictures)
+  // phone remote (Settings > Connect): a password-protected page on the home network; control = the phone may control playback (false: it only watches)
+  remote: { enabled: false, port: 17614, passHash: '', control: true },
+  discord: { enabled: false, appId: '', showPaused: false, time: 'elapsed', details: '{title}', state: 'by {artist}', cover: true, largeImage: '' },
   recap: { user: '' },         // Last.fm user name for the recap (defaults to the connected scrobbling account)
-  lyrics: { online: true, netease: true },    // look up missing / unsynced lyrics on LRCLIB (sends artist, title, album, length)
+  // lyrics: online = look up missing / unsynced lyrics (LRCLIB always, then the other sources that are on); clean = tidy what comes from the internet;
+  // skipGenres = never search online for these genres; autoSave = off | lrc | tag (keep what was found online next to the song / in its tags);
+  // past = how sung lines look: dim | faint | same; fade = lines fade in and out instead of switching; mxmToken = a Musixmatch token pasted by hand (optional)
+  lyrics: { online: true, netease: true, qq: true, musixmatch: false, genius: true, clean: true, skipGenres: '', autoSave: 'off', past: 'dim', fade: true, mxmToken: '' },
   scrobble: {
     lastfm: { enabled: false, apiKey: '', secret: '', sessionKey: '', user: '' },
     listenbrainz: { enabled: false, token: '', user: '' },
@@ -130,6 +142,7 @@ async function startServer(opts) {
   const stateStore = new JsonStore(path.join(dataDir, 'state.json'), {});
   stateStore.load();
   const library = new Library(dataDir);
+  { const a = (settingsStore.get().sacd || {}).area; if (['stereo', 'multichannel', 'both'].includes(a)) library.sacdArea = a; }
   const cacheDir = path.join(dataDir, 'cache');
   const MB = 1024 * 1024;
   const cs0 = (settingsStore.get().cache || {});
@@ -149,7 +162,10 @@ async function startServer(opts) {
     settingsStore.set(next); settingsStore.saveNow();
     if (patch && ('folders' in patch || 'watchFolders' in patch)) applyFolders(patch && 'folders' in patch);
     if (patch && 'cache' in patch) applyCacheSettings();
+    if (patch && patch.sacd && ['stereo', 'multichannel', 'both'].includes(next.sacd.area) && next.sacd.area !== library.sacdArea) { library.sacdArea = next.sacd.area; library.scan(next.folders).catch((e) => console.error('[scan]', e)); }
     if (patch && patch.art && !prevArt && next.art.auto) art.scanLibrary(library.list()).catch(() => {});           // just switched on: look for the albums that have no art, in the background
+    if (patch && 'remote' in patch) remote.apply().catch((e) => console.error('[remote]', e.message));
+    if (typeof opts.onSettings === 'function') { try { opts.onSettings(next, patch); } catch (e) { console.error('[onSettings]', e.message); } }       // the desktop shell (Discord, ...)
   };
   const watchOpts = { debounceMs: opts.watchDebounceMs || 3000, pollMs: opts.watchPollMs || 30000 };
   // After a scan (a moment later, when nothing else is going on): make the small album thumbnails of the whole library in the background, so the list never waits for them,
@@ -175,11 +191,45 @@ async function startServer(opts) {
     if (rescan) library.scan(st.folders).catch((e) => console.error('[scan]', e));
   }
   const scrobbler = new Scrobbler({ dataDir, getSettings, saveSettings, lastfmRoot: opts.lastfmRoot, lbRoot: opts.lbRoot });
-  const lyrics = new LyricsService({ dataDir, getSettings, lrclibRoot: opts.lrclibRoot, neteaseRoot: opts.neteaseRoot });
+  const lyrics = new LyricsService({ dataDir, getSettings, lrclibRoot: opts.lrclibRoot, neteaseRoot: opts.neteaseRoot, roots: opts.lyricsRoots || {} });
+  // ---- lyrics: saving to an .lrc file next to the song or into its tags
+  const lrcPathOf = (t) => path.join(path.dirname(t.path), path.parse(t.path).name + '.lrc');
+  /** the lyrics as they are shown now (the song's own offset baked into the times) as LRC text */
+  const lrcTextOf = (t, r) => toLrc(r, { artist: t.artist || t.albumArtist, title: t.title, album: t.album, duration: t.duration });
+  async function saveLyrics(t, r, to, { overwrite = true } = {}) {
+    if (!r || !r.found || r.instrumental || !r.lines || !r.lines.some((l) => l.text)) throw Object.assign(new Error('There are no lyrics to save for this song.'), { code: 'none' });
+    if (t.cue) throw Object.assign(new Error('Songs from a cue sheet share one audio file, so their lyrics cannot be saved next to it or in its tags.'), { code: 'cue' });
+    const text = lrcTextOf(t, r), done = [];
+    if (to === 'lrc' || to === 'both') {
+      const file = lrcPathOf(t);
+      let old = null; try { old = await fs.promises.readFile(file, 'utf8'); } catch (_) { /* none yet */ }
+      if (old !== null && !overwrite) { /* keep the file that is there */ }
+      else if (old !== text) {
+        if (old !== null) await fs.promises.writeFile(file + '.bak', old).catch(() => {});      // the old file is kept as .lrc.bak
+        await fs.promises.writeFile(file, '\ufeff' + text.replace(/\n/g, '\r\n'), 'utf8');   // UTF-8 with BOM and Windows line ends: what other Windows players read best
+        done.push('lrc');
+      }
+    }
+    if (to === 'tag' || to === 'both') {
+      const res = await editTags([t.id], { lyrics: text });
+      const one = res.results[0] || {};
+      if (!one.ok) throw Object.assign(new Error(one.error || 'Could not write the tags.'), { code: one.code || 'write' });
+      done.push('tag');
+    }
+    return done;
+  }
+  lyrics.onFound = async (t, r) => {           // Settings > Lyrics > keep what was found online
+    const how = (getSettings().lyrics || {}).autoSave;
+    if (how !== 'lrc' && how !== 'tag') return false;
+    if (t.cue || !r || r.instrumental || !r.lines || !r.lines.length) return false;
+    const lp = { found: true, synced: r.synced, lines: r.lines, instrumental: false };
+    const done = await saveLyrics(t, lp, how, { overwrite: false });
+    return done.length > 0;
+  };
   const recap = new RecapService(Object.assign({ dataDir, getSettings, lastfmRoot: opts.lastfmRoot }, opts.recap || {}));
   // The DJ's auto-mix: while the DJ is on, tracks overlap by this many seconds (0 = plain gapless). Read live, so the slider takes effect on the next track.
   const djCrossfade = () => { const d = getSettings().dj || {}; return d.on ? Math.max(0, Math.min(12, Number(d.crossfade) || 0)) : 0; };
-  const native = new NativeEngine({ library, bin: opts.audioHelper, heads, crossfade: djCrossfade });
+  const native = new NativeEngine({ library, bin: opts.audioHelper, heads, crossfade: djCrossfade, downmix: () => getSettings().downmix });
   const sseClients = new Set();
   native.on('event', (ev) => { const line = `data: ${JSON.stringify(ev)}\n\n`; for (const r of sseClients) r.write(line); });
   const streams = new Map();   // sid -> {next, close}
@@ -288,7 +338,7 @@ async function startServer(opts) {
     res.writeHead(200, { 'Content-Type': 'application/octet-stream', 'Cache-Control': 'no-store', 'X-Accel-Buffering': 'no' });
     sess.gen = feed({
       library, heads, first: { id: track.id, tag: q.get('tag') || '', gain: isFinite(g) ? g : 1, startSec: Math.max(0, parseFloat(q.get('start')) || 0) },
-      rateFor: () => rate, getNext: () => sess.next, takeNext: () => { const n = sess.next; sess.next = null; return n; }, crossfade: djCrossfade,
+      rateFor: () => rate, getNext: () => sess.next, takeNext: () => { const n = sess.next; sess.next = null; return n; }, crossfade: djCrossfade, dsd: (getSettings().output || {}).dsd || null, downmix: () => getSettings().downmix,
     });
     res.on('close', () => { sess.closed = true; sess.gen.return().catch(() => {}); if (streams.get(sid) === sess) streams.delete(sid); });
     for await (const ev of sess.gen) {
@@ -323,6 +373,9 @@ async function startServer(opts) {
     res.end(r.buf);
   }
   const serveCover = async (req, res, track, size) => sendImage(req, res, await covers.get(track, bucket(size), { signal: requestSignal(req, res) }));
+  // ---- phone remote (its own listener on the home network, only while switched on)
+  const remote = new RemoteService({ dataDir, getSettings, library, uiDir, host: opts.remoteHost, coverFor: (t, size) => covers.get(t, bucket(size)) });
+  remote.apply().catch((e) => console.error('[remote]', e.message));
   const BACKDROP_OK = (q) => ({ mode: q.get('mode') === 'full' ? 'full' : 'window', amount: parseInt(q.get('amount') || '1', 10), sat: parseFloat(q.get('sat') || '1.5'), bright: parseFloat(q.get('b') || '0.55') });
   const serveBackdrop = async (req, res, track, q) => sendImage(req, res, await covers.backdrop(track, BACKDROP_OK(q), { signal: requestSignal(req, res) }), { maxAge: 604800 });
   // ---- warming: start reading the beginning of tracks that are about to be played
@@ -492,6 +545,17 @@ async function startServer(opts) {
         return sendJson(res, { tracks });
       }
       case '/api/stats': return sendJson(res, library.stats());
+      case '/api/stats/history': {                  // the local play log (Settings > Backup exports it): ?from=&to= in ms, ?format=csv
+        const list = library.history(Number(q.get('from')) || 0, Number(q.get('to')) || Infinity);
+        if (q.get('format') === 'csv') {
+          const esc = (v) => `"${String(v == null ? '' : v).replace(/"/g, '""')}"`;
+          const rows = ['played_at,artist,title,album,track_id'].concat(list.map((p) => { const t = library.get(p[0]); return [new Date(p[1]).toISOString(), esc(p[2] || (t && t.artist)), esc(p[3] || (t && t.title)), esc(t ? t.album : ''), p[0]].join(','); }));
+          const body = Buffer.from('\ufeff' + rows.join('\r\n') + '\r\n');
+          res.writeHead(200, { 'Content-Type': 'text/csv; charset=utf-8', 'Content-Disposition': 'attachment; filename="prism-play-history.csv"', 'Content-Length': body.length, 'Cache-Control': 'no-store' });
+          return res.end(body);
+        }
+        return sendJson(res, { plays: list });
+      }
       case '/api/stats/played': {
         const b = await readBody(req);
         if (!library.get(b.id)) return sendErr(res, 404, 'unknown track');
@@ -501,7 +565,13 @@ async function startServer(opts) {
       case '/api/recap/trackstats': {     // play count / first / last played of every library song, from Last.fm
         // matching every song of the library against the history is real work: it is redone only when the library or the history changed
         const h = recap.hist, k = [library.version, h.total, h.newestTs, h.updatedAt, h.full ? 1 : 0, h.tracksIndexed ? 1 : 0, recap.status.running ? 1 : 0, recap.user(), recap.apiKey() ? 1 : 0].join('|');
-        if (tsMemo.key !== k) tsMemo = { key: k, body: Buffer.from(JSON.stringify(recap.trackStats(library.list()))) };
+        const plays = (library.historyStore.get().plays || []).length;
+        if (tsMemo.key !== k + '|' + plays) {
+          const out = recap.trackStats(library.list());
+          // plays on this PC newer than the newest scrobble Prism has seen: Last.fm does not count them yet ("Last.fm + this PC" adds them)
+          if (out.ready) { out.newestTs = h.newestTs || 0; out.pending = library.playsAfter((h.newestTs || 0) * 1000); }
+          tsMemo = { key: k + '|' + plays, body: Buffer.from(JSON.stringify(out)) };
+        }
         return sendRaw(res, tsMemo.body);
       }
       case '/api/recap/summary': case '/api/recap/genres': case '/api/recap/charts': {
@@ -561,6 +631,51 @@ async function startServer(opts) {
         try { lyrics.setManual(t.id, typeof b.text === 'string' ? b.text : ''); } catch (e) { return sendErr(res, 400, e.message); }
         return sendJson(res, await lyrics.get(t));
       }
+      case '/api/lyrics/prefs': {                   // per song: { id, offset (ms, + = earlier), instrumental, noSearch } -> the lyrics with them applied
+        if (req.method !== 'POST') return sendErr(res, 405, 'POST only');
+        const b = await readBody(req);
+        const t = library.get(b.id); if (!t) return sendErr(res, 404, 'unknown track');
+        const patch = {}; for (const k of ['offset', 'instrumental', 'noSearch']) if (k in b) patch[k] = b[k];
+        lyrics.setPrefs(t.id, patch);
+        return sendJson(res, await lyrics.get(t));
+      }
+      case '/api/lyrics/save': {                    // { id, to: lrc | tag | both }: the lyrics shown now (offset included) as an .lrc next to the song / into its tags
+        if (req.method !== 'POST') return sendErr(res, 405, 'POST only');
+        const b = await readBody(req);
+        const t = library.get(b.id); if (!t) return sendErr(res, 404, 'unknown track');
+        const to = ['lrc', 'tag', 'both'].includes(b.to) ? b.to : 'lrc';
+        try { const done = await saveLyrics(t, await lyrics.get(t), to); return sendJson(res, { ok: true, saved: done, lrcPath: lrcPathOf(t) }); }
+        catch (e) { return sendErr(res, e.code === 'busy' ? 409 : 400, e.message); }
+      }
+      case '/api/lyrics/bulk': {                    // POST { ids } starts a background search for many songs, POST { stop: true } stops it, GET = how far it is
+        if (req.method === 'POST') {
+          const b = await readBody(req, 4 * 1024 * 1024);
+          if (b.stop) { lyrics.bulkState.stop = true; return sendJson(res, lyrics.bulkState); }
+          const list = (Array.isArray(b.ids) ? b.ids : []).slice(0, 20000).map((id) => library.get(id)).filter(Boolean);
+          if (!list.length) return sendErr(res, 400, 'no songs');
+          return sendJson(res, lyrics.bulk(list));
+        }
+        return sendJson(res, lyrics.bulkState);
+      }
+      case '/api/live/bitrate': {                   // the real bit rate around a position (the status bar shows it for compressed files)
+        const t = trackOr404(); if (!t) return;
+        return sendJson(res, { kbps: await ff.bitrateAt(t, Number(q.get('t')) || 0) });
+      }
+      case '/api/remote/info': return sendJson(res, remote.info());
+      case '/api/remote/password': {                // { password } -> stored as a scrypt hash only ('' removes it and switches the remote off)
+        if (req.method !== 'POST') return sendErr(res, 405, 'POST only');
+        const b = await readBody(req), pw = String(b.password || '');
+        if (pw && pw.length < 6) return sendErr(res, 400, 'Use at least 6 characters.');
+        saveSettings({ remote: pw ? { passHash: hashPassword(pw) } : { passHash: '', enabled: false } });
+        remote.logoutAll();
+        return sendJson(res, await remote.apply());
+      }
+      case '/api/remote/logout-all': remote.logoutAll(); return sendJson(res, remote.info());
+      case '/api/remote/state': {                   // the Prism window reports what it plays (for the phone)
+        if (req.method !== 'PUT' && req.method !== 'POST') return sendErr(res, 405, 'PUT only');
+        remote.setState(await readBody(req, 1024 * 1024)); return sendJson(res, { ok: true });
+      }
+      case '/api/remote/events': remote.addWindow(res); return undefined;     // commands from the phone, to the Prism window
       case '/api/reveal': {
         if (req.method !== 'POST') return sendErr(res, 405, 'POST only');
         const b = await readBody(req);
@@ -716,10 +831,11 @@ async function startServer(opts) {
   } else library.watch(getSettings().folders, Object.assign({ enabled: false }, watchOpts));
 
   return {
-    port, url: baseUrl, library, scrobbler, native, lyrics, recap, heads, covers, art, settings: { get: getSettings, save: saveSettings },
+    port, url: baseUrl, library, scrobbler, native, lyrics, recap, heads, covers, art, remote, settings: { get: getSettings, save: saveSettings },
     flushSync() { scrobbler.queue.saveNow(); lyrics.flush(); recap.cache.saveNow(); recap.histStore.saveNow(); paletteStore.saveNow(); library.flush(); covers.flush(); art.flush(); stateStore.saveNow(); settingsStore.saveNow(); },
     async close() {
       library.unwatch();
+      await remote.stop().catch(() => {}); remote.flush();
       for (const r of sseClients) { try { r.end(); } catch (_) { /* ignore */ } }
       for (const x of streams.values()) x.close();
       await native.close().catch(() => {});

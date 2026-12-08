@@ -40,9 +40,9 @@ test('stateOf / sourceLabel', () => {
   assert.equal(sourceLabel({ found: false }), '');
 });
 
-test('visualiser registry: 12 unique ids, every entry creates an object with draw()', () => {
-  assert.equal(VIZ.length, 12);
-  assert.equal(new Set(VIZ_IDS).size, 12);
+test('visualiser registry: 13 unique ids (12 canvas ones + Milkdrop), every entry creates an object with draw()', () => {
+  assert.equal(VIZ.length, 13);
+  assert.equal(new Set(VIZ_IDS).size, 13);
   for (const v of VIZ) { assert.ok(v.label && typeof v.create === 'function'); const i = v.create(); assert.equal(typeof i.draw, 'function', v.id); }
   assert.ok(DEFAULT_VIZ.every((id) => vizById(id)));
   assert.equal(vizById('nope'), null);

@@ -8,7 +8,9 @@ import { fmtTime, escapeHtml, displayArtist } from './fmt.js';
 import { ICON } from './icons.js';
 import { openMenu } from './menus.js';
 import { promptText, confirmBox } from './dialogs.js';
-import { enqueueNew, addPathsToPlaylist, revealTrack, editTags, downloadArt } from './actions.js';
+import { enqueueNew, addPathsToPlaylist, revealTrack, editTags, downloadArt, searchLyrics } from './actions.js';
+import { COLUMNS, colById, normalizeCols, toggleCol, moveCol, resizeCol, titleShowsArtist, sortKeyOf, cellText, DEFAULT_COLS } from './cols.js';
+import { playStats } from './lfstats.js';
 
 let vl, items = [];
 let sel = new Set();     // selected entry ids (item.u)
@@ -20,6 +22,10 @@ const track = (it) => S.tracks.get(it.id);
 
 function isPlaying(it) { return P.cur && P.cur.u === it.u && P.cur.pid === S.activeId; }
 
+// ------------------------------------------------------------------ columns (cols.js): S.layout.plCols, widths as CSS variables on #pl
+let cols = DEFAULT_COLS, colSig = '', statsGen = 0;
+const ctx = { stats: (id) => playStats(id) };
+const usesStats = () => cols.some((c) => c.id === 'plays' || c.id === 'first' || c.id === 'last');
 function render(node, i) {
   const it = items[i], t = track(it);
   if (!t) { node.textContent = ''; node._sig = ''; return; }
@@ -29,11 +35,46 @@ function render(node, i) {
   node.dataset.i = i;
   node.draggable = sel.has(it.u);          // selected rows are dragged to move them; dragging an unselected row highlights instead
   // only rebuild the content when something visible changed (keeps double-click working)
-  const sig = `${it.u}|${i}|${items.length}|${showEq ? 1 : 0}|${t.title}|${t.artist}|${t.albumArtist}|${t.album}|${t.duration}`;
+  const sig = `${it.u}|${i}|${items.length}|${showEq ? 1 : 0}|${t.title}|${t.artist}|${t.albumArtist}|${t.album}|${t.duration}|${t.rating || 0}|${colSig}|${usesStats() ? statsGen : 0}`;
   if (node._sig === sig) return;
   node._sig = sig;
   const num = showEq ? '<span class="eq"><i></i><i></i><i></i></span>' : String(i + 1).padStart(String(items.length).length, '0');
-  node.innerHTML = `<div class="c-num">${num}</div><div class="c-title"><span class="t">${escapeHtml(t.title)}</span><span class="c-artist">${escapeHtml(displayArtist(t))}</span></div><div class="c-album">${escapeHtml(t.album)}</div><div class="c-time">${t.duration ? fmtTime(t.duration) : ''}</div>`;
+  const withArtist = titleShowsArtist(cols);
+  node.innerHTML = cols.map((c) => {
+    if (c.id === 'num') return `<div class="c-num">${num}</div>`;
+    if (c.id === 'title') return `<div class="c-title"><span class="t">${escapeHtml(t.title)}</span>${withArtist ? `<span class="c-artist">${escapeHtml(displayArtist(t))}</span>` : ''}</div>`;
+    const d = colById(c.id);
+    return `<div class="c-${c.id} pc${d.align === 'right' ? ' r' : ''}" style="flex:0 0 var(--w-${c.id})">${escapeHtml(cellText(c.id, t, ctx))}</div>`;
+  }).join('');
+}
+function applyCols(redraw = true) {
+  cols = normalizeCols(S.layout.plCols);
+  S.layout.plCols = cols;
+  colSig = cols.map((c) => c.id).join(',');
+  const pl = document.getElementById('pl');
+  for (const c of cols) if (c.w) pl.style.setProperty('--w-' + c.id, c.w + 'px');
+  const head = document.getElementById('pl-head');
+  const withArtist = titleShowsArtist(cols);
+  head.innerHTML = cols.map((c) => {
+    const d = colById(c.id);
+    const label = c.id === 'title' ? (withArtist ? 'Title / track artist' : 'Title') : d.label;
+    const tip = c.id === 'num' ? ' title="Sort by artist / album / track. Right-click for columns."' : ' title="Click to sort, drag to move, drag the edge to resize. Right-click for columns."';
+    return `<div class="c-${c.id}${d.align === 'right' ? ' r' : ''}" data-sort="${c.id}" data-col="${c.id}"${c.id !== 'num' && c.id !== 'title' ? ' draggable="true"' : ''}${tip}${c.w && c.id !== 'num' ? ` style="flex:0 0 var(--w-${c.id})"` : ''}>${escapeHtml(label)}${c.w && c.id !== 'num' ? '<span class="col-grip" aria-hidden="true"></span>' : ''}</div>`;
+  }).join('');
+  if (redraw && vl) vl.refresh();
+}
+function setCols(list) { S.layout.plCols = list; applyCols(); persist(); }
+function columnsMenu(e) {
+  e.preventDefault();
+  const on_ = new Set(cols.map((c) => c.id));
+  const groups = [];
+  for (const c of COLUMNS) { if (c.fixed) continue; let g = groups.find((x) => x.name === c.group); if (!g) { g = { name: c.group, items: [] }; groups.push(g); } g.items.push(c); }
+  openMenu([
+    { label: 'Show columns', disabled: true },
+    ...groups.map((g) => ({ label: g.name, submenu: g.items.map((c) => ({ label: c.label, checked: on_.has(c.id), action: () => setCols(toggleCol(cols, c.id)) })) })),
+    { sep: true },
+    { label: 'Reset columns', action: () => setCols(DEFAULT_COLS.map((c) => Object.assign({}, c))) },
+  ], e.clientX, e.clientY);
 }
 
 function updateFoot() {
@@ -116,6 +157,7 @@ function contextMenu(e, i) {
     { sep: true },
     { label: 'Edit metadata…', action: () => editTags(ids) },
     { label: 'Download album art', action: () => downloadArt(items[i].id) },
+    { label: `Search for lyrics${ids.length > 1 ? ` (${ids.length} songs)` : ''}`, action: () => searchLyrics(ids) },
     { label: 'Open containing folder', action: () => revealTrack(items[i].id) },
   ], e.clientX, e.clientY);
 }
@@ -159,8 +201,10 @@ const SORT = {
   duration: (t) => t.duration || 0, genre: (t) => t.genre, codec: (t) => t.codec, added: (t) => t.added || 0,
 };
 export function sortBy(key, dir = 1) {
-  if (!SORT[key]) return;
-  sortPlaylist(S.activeId, SORT[key], dir);
+  let fn = SORT[key];
+  if (!fn) { const k = sortKeyOf(key, ctx); fn = typeof k === 'function' ? k : SORT[k]; }      // a column's own sort
+  if (!fn) return;
+  sortPlaylist(S.activeId, fn, dir);
   sortState = { key, dir };
 }
 export { shufflePlaylist };
@@ -305,7 +349,31 @@ export function initPlaylistView() {
   });
 
   // ---- header sorting
-  document.getElementById('pl-head').addEventListener('click', (e) => {
+  applyCols(false);
+  const headEl = document.getElementById('pl-head');
+  headEl.addEventListener('contextmenu', columnsMenu);
+  headEl.addEventListener('mousedown', (e) => { if (e.target.closest('.col-grip')) e.preventDefault(); });      // the resize edge must not start moving the column
+  // resize: drag a column's right edge (the width lives in a CSS variable, so rows are not redrawn while dragging)
+  headEl.addEventListener('pointerdown', (e) => {
+    const g = e.target.closest('.col-grip'); if (!g || e.button !== 0) return;
+    e.preventDefault(); e.stopPropagation();
+    const cell = g.parentElement, id = cell.dataset.col, x0 = e.clientX, w0 = cell.getBoundingClientRect().width;
+    const pl = document.getElementById('pl'); g.setPointerCapture(e.pointerId); document.body.classList.add('col-resizing');
+    let w = w0;
+    const mv = (ev) => { w = Math.max(36, Math.min(900, Math.round(w0 + ev.clientX - x0))); pl.style.setProperty('--w-' + id, w + 'px'); };
+    const up = () => { g.removeEventListener('pointermove', mv); g.removeEventListener('pointerup', up); g.removeEventListener('pointercancel', up); document.body.classList.remove('col-resizing'); headEl._noSort = true; S.layout.plCols = resizeCol(cols, id, w); cols = S.layout.plCols; persist(); };
+    g.addEventListener('pointermove', mv); g.addEventListener('pointerup', up); g.addEventListener('pointercancel', up);
+  });
+  headEl.addEventListener('dblclick', (e) => { const g = e.target.closest('.col-grip'); if (!g) return; const id = g.parentElement.dataset.col; setCols(resizeCol(cols, id, colById(id).w)); });
+  // reorder: drag a column header onto another one
+  let dragCol = null;
+  headEl.addEventListener('dragstart', (e) => { const c = e.target.closest('[data-col]'); if (!c || e.target.closest('.col-grip')) { e.preventDefault(); return; } dragCol = c.dataset.col; e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/x-prism-col', dragCol); });
+  headEl.addEventListener('dragover', (e) => { if (!dragCol) return; const c = e.target.closest('[data-col]'); if (!c || c.dataset.col === 'num') return; e.preventDefault(); headEl.querySelectorAll('.drop-before').forEach((x) => x.classList.remove('drop-before')); c.classList.add('drop-before'); });
+  headEl.addEventListener('drop', (e) => { if (!dragCol) return; e.preventDefault(); const c = e.target.closest('[data-col]'); const to = c ? c.dataset.col : null; const id = dragCol; dragCol = null; if (to && to !== id) setCols(moveCol(cols, id, to)); });
+  headEl.addEventListener('dragend', () => { dragCol = null; headEl.querySelectorAll('.drop-before').forEach((x) => x.classList.remove('drop-before')); });
+  headEl.addEventListener('click', (e) => {
+    if (headEl._noSort) { headEl._noSort = false; return; }
+    if (e.target.closest('.col-grip')) return;
     const c = e.target.closest('[data-sort]'); if (!c) return;
     const key = c.dataset.sort;
     const dir = sortState.key === key ? -sortState.dir : 1;
@@ -315,6 +383,10 @@ export function initPlaylistView() {
   on('playlists', () => { setItems(); drawTabs(); });
   on('active', () => { sel = new Set(); anchor = focus = -1; setItems(); drawTabs(); announceSelection(); });
   on('library', () => { setItems(); });
+  on('lfstats', () => { statsGen++; if (usesStats()) vl.refresh(); });
+  on('stats', () => { statsGen++; if (usesStats()) vl.refresh(); });
+  on('settings', () => { statsGen++; if (usesStats()) vl.refresh(); });
+  on('layout-import', () => applyCols());
   on('nowplaying', () => {
     vl.refresh();
     if (S.follow && P.cur && P.cur.pid === S.activeId) {

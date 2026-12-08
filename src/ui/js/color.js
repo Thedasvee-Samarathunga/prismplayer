@@ -67,6 +67,16 @@ const hueDist = (a, b) => { const d = Math.abs(a - b); return Math.min(d, 1 - d)
 // ---------------------------------------------------------------- WCAG
 const lin = (c) => { c = clamp01(c); return c <= 0.03928 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4); };
 export const luminance = (c) => 0.2126 * lin(c.r) + 0.7152 * lin(c.g) + 0.0722 * lin(c.b);
+/** How bright a cover is overall: the weighted luminance of its palette (0..1). Covers above BRIGHT_COVER get the light sibling of the look when that option is on. */
+export const BRIGHT_COVER = 0.42;
+export function paletteBrightness(pal) {
+  let w = 0, l = 0;
+  for (const p of pal || []) { const k = p && p.w > 0 ? p.w : 0; if (!k || !p.c) continue; w += k; l += luminance(p.c) * k; }
+  return w ? l / w : 0;
+}
+/** the look to use: the chosen one, or its light sibling (flat -> pastel, glass -> frost) for a bright cover when `autoLight` is on */
+export const LIGHT_SIBLING = { flat: 'pastel', glass: 'frost' };
+export function lookFor(look, pal, autoLight) { return autoLight && LIGHT_SIBLING[look] && paletteBrightness(pal) >= BRIGHT_COVER ? LIGHT_SIBLING[look] : look; }
 export function contrast(a, b) {
   const la = luminance(a), lb = luminance(b);
   return (Math.max(la, lb) + 0.05) / (Math.min(la, lb) + 0.05);

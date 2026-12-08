@@ -9,19 +9,21 @@ import { initLibraryView } from './libview.js';
 import { initPlaylistView, newPlaylist, sortBy, shufflePlaylist } from './plview.js';
 import { initSideView } from './sideview.js';
 import { initTransport, initScrobbleStatus, slider } from './transport.js';
-import { initLyrics, toggleLyrics, toggleFullscreen, setFullscreen, isFullscreen } from './lyrics.js';
+import { initLyrics, toggleLyrics, toggleFullscreen, setFullscreen, isFullscreen, shiftLyrics } from './lyrics.js';
 import { initRecap, openRecap, closeRecap, isRecapOpen, ribbonLabel } from './recap.js';
 import { mountMenuBar } from './menus.js';
 import { toast, settingsDialog, shortcutsDialog, aboutDialog, browseDialog } from './dialogs.js';
 import { eqDialog, applyEq } from './eqdialog.js';
 import { reapplyGain } from './playback.js';
-import { addFilesToPlaylist, rescan, revealTrack, editTags, downloadArt, autoArt } from './actions.js';
+import { addFilesToPlaylist, rescan, revealTrack, editTags, downloadArt, autoArt, searchLyrics } from './actions.js';
 import { ORDERS } from './queue.js';
 import { resolveBindings, eventToCombo, shouldFire, actionFor, pretty, globalList } from './hotkeys.js';
 import { initDropFiles } from './dropfiles.js';
 import { initWindowControls } from './winctl.js';
 import { initDj, djLabel, toggleDjPanel, paintDjBadge } from './dj.js';
 import { initLfStats } from './lfstats.js';
+import { initConnect } from './connect.js';
+import { initLiveFormat } from './livefmt.js';
 
 const $ = (id) => document.getElementById(id);
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -111,6 +113,7 @@ function menuDefs() {
     { label: 'Edit', items: () => [
       { label: 'Edit metadata…', action: () => { const ids = plView.selectedIds(); const list = ids.length ? ids : (P.cur ? [P.cur.track.id] : []); if (list.length) editTags(list); else toast('Select songs in the playlist first.', { ms: 2200 }); } },
       { label: 'Download album art', action: () => { const ids = plView.selectedIds(); const id = ids[0] || (P.cur && P.cur.track.id); if (id) downloadArt(id); else toast('Select a song first.', { ms: 2200 }); } },
+      { label: 'Search for lyrics…', action: () => { const ids = plView.selectedIds(); searchLyrics(ids.length ? ids : (activePlaylist() ? activePlaylist().items.map((x) => x.id) : [])); } },
       { sep: true },
       { label: 'Select all', key: 'Ctrl+A', action: () => plView.selectAll() },
       { label: 'Remove selected', key: 'Del', action: () => plView.removeSelected() },
@@ -180,6 +183,8 @@ function runAction(id) {
     case 'stopafter': S.stopAfter = !S.stopAfter; transport.paintOrder(); persist(); emit('stopafter'); toast(S.stopAfter ? 'Will stop after this track' : 'Will keep playing', { ms: 1600 }); return;
     case 'lyrics': return toggleLyrics();
     case 'fullscreen': return toggleFullscreen();
+    case 'lyricsearlier': return shiftLyrics(100);
+    case 'lyricslater': return shiftLyrics(-100);
     case 'recap': return isRecapOpen() ? closeRecap() : openRecap();
     case 'filter': return libView.focusFilter();
     case 'newplaylist': return newPlaylist();
@@ -249,6 +254,8 @@ async function boot() {
   plView = initPlaylistView();
   initSideView();
   transport = initTransport();
+  initConnect({ setVol: (v, m) => transport.setVol(v, m), paintOrder: () => transport.paintOrder() });
+  initLiveFormat();
   initLyrics({ slider });
   initScrobbleStatus();
   initLfStats();

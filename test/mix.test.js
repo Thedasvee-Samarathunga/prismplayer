@@ -155,6 +155,6 @@ test('DJ crossfade through the real server: the web stream overlaps tracks only 
     await J('/api/settings', { dj: { crossfade: 99 } }, 'PUT');
     assert.ok(Math.abs((await read('s4')) - 9.6) < 0.02, 'a silly value is limited (12 s max, and 40 % of the track)');
     const s = await (await fetch(app.url + '/api/settings')).json();
-    assert.deepEqual(Object.keys(s.dj).sort(), ['crossfade', 'genres', 'mode', 'on', 'style']);
+    assert.deepEqual(Object.keys(s.dj).sort(), ['artists', 'crossfade', 'genres', 'mode', 'on', 'style']);
   } finally { await app.close(); }
 });

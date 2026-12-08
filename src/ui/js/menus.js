@@ -29,7 +29,7 @@ function keys(e) {
   else if (e.key === 'Enter' && i >= 0) { e.preventDefault(); items[i].click(); }
 }
 
-function build(items, x, y, level) {
+function build(items, x, y, level, flipX = null) {      // flipX: for a submenu, the left edge of its parent item (the submenu opens to the left of it when there is no room on the right)
   const m = document.createElement('div');
   m.className = 'menu'; m.setAttribute('role', 'menu');
   for (const it of items) {
@@ -43,7 +43,7 @@ function build(items, x, y, level) {
       el._open = () => {
         while (stack.length > level + 1) stack.pop().remove();
         const r = el.getBoundingClientRect();
-        const sm = build(it.submenu, r.right - 4, r.top - 6, level + 1);
+        const sm = build(it.submenu, r.right - 4, r.top - 6, level + 1, r.left + 4);
         el.classList.add('hot'); sm.querySelector('.menu-item') && sm.querySelector('.menu-item').classList.add('hot');
       };
       el.addEventListener('mouseenter', el._open);
@@ -58,7 +58,8 @@ function build(items, x, y, level) {
   stack.push(m);
   // keep inside the window
   const r = m.getBoundingClientRect();
-  const nx = Math.max(6, Math.min(x, window.innerWidth - r.width - 6));
+  let nx = Math.max(6, Math.min(x, window.innerWidth - r.width - 6));
+  if (flipX != null && x + r.width > window.innerWidth - 6) nx = Math.max(6, flipX - r.width);     // never on top of its own parent menu
   const ny = Math.max(6, Math.min(y, window.innerHeight - r.height - 6));
   m.style.left = nx + 'px'; m.style.top = ny + 'px';
   return m;

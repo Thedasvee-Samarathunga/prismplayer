@@ -2,7 +2,7 @@
 import { api } from './api.js';
 import { S, on } from './state.js';
 import { P } from './playback.js';
-import { lfFor, lfReady } from './lfstats.js';
+import { lfReady, playStats } from './lfstats.js';
 import { fmtTime, fmtDate, fmtSize, fmtRate, fmtBits, escapeHtml, displayArtist } from './fmt.js';
 
 let shown = null; // track currently shown
@@ -33,17 +33,12 @@ function rows(t) {
   add('Location', t.path);
   if (t.cue) add('Cue sheet', t.cuePath ? `${t.cuePath}  (track ${t.track}${t.trackTotal ? ' of ' + t.trackTotal : ''})` : `stored in the file  (track ${t.track})`);
   // play statistics come from Last.fm (your whole listening history, on every device); without Last.fm this PC's own counts are shown instead
-  const lf = lfFor(t.id);
-  if (lf) {
-    r.push(['Play Count', lf[0], 'Last.fm']);
-    r.push(['First Played', lf[1] ? fmtDate(lf[1] * 1000) : '—', 'Last.fm']);
-    r.push(['Last Played', lf[2] ? fmtDate(lf[2] * 1000) : '—', 'Last.fm']);
-  } else {
-    const waiting = !lfReady() && S.lf && S.lf.user ? 'this PC · Last.fm loading' : (S.lf && S.lf.user ? 'this PC' : '');
-    r.push(['Play Count', st ? st.plays : 0, waiting]);
-    r.push(['First Played', st ? fmtDate(st.first) : '—', waiting]);
-    r.push(['Last Played', st ? fmtDate(st.last) : '—', waiting]);
-  }
+  const ps = playStats(t.id);
+  const note = !lfReady() && S.lf && S.lf.user && ps.src === 'this PC' ? 'this PC · Last.fm loading' : ps.src === 'this PC' && !(S.lf && S.lf.user) ? '' : ps.src;
+  r.push(['Play Count', ps.plays, note]);
+  r.push(['First Played', ps.first ? fmtDate(ps.first) : '—', note]);
+  r.push(['Last Played', ps.last ? fmtDate(ps.last) : '—', note]);
+  if (t.rating) r.push(['Rating', '★'.repeat(t.rating) + '☆'.repeat(5 - t.rating), '']);
   return r;
 }
 
@@ -73,6 +68,7 @@ export function initSideView() {
   on('nowplaying', ({ track }) => show(track));
   on('stats', ({ id }) => { if (shown && shown.id === id) show(shown); });
   on('lfstats', () => { if (shown) show(shown); });
+  on('settings', () => { if (shown) show(shown); });
   on('coverrev', () => { if (shown) show(shown); });                                         // art changed: ask for the picture again
   on('library', () => { if (shown && S.tracks.has(shown.id)) show(S.tracks.get(shown.id)); });
   // with nothing playing, show whatever is selected in the playlist

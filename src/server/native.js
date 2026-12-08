@@ -7,6 +7,7 @@ const fs = require('fs');
 const path = require('path');
 const readline = require('readline');
 const { feed, BYTES_PER_FRAME } = require('./feeder');
+const { dopLevel } = require('./dsd');
 
 const IS_WIN = process.platform === 'win32';
 const AHEAD_S = 1.0;                // how far the server stays ahead of the helper's play position
@@ -25,8 +26,9 @@ function findHelper() {
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 class NativeEngine extends EventEmitter {
-  constructor({ library, bin, heads, crossfade }) {
+  constructor({ library, bin, heads, crossfade, downmix }) {
     super();
+    this.downmix = downmix || null;            // () => 'standard' | 'lfe' | 'dplii' (Settings > Playback)
     this.library = library;
     this.crossfade = crossfade || null;
     this.heads = heads || null;
@@ -140,14 +142,30 @@ class NativeEngine extends EventEmitter {
   }
 
   // ---------------------------------------------------------------- rate selection
+  /**
+   * DSD over PCM for this track? Only in exclusive mode, when Settings > Output > DSD says so, for an uncompressed stereo DSF / DFF whose DoP rate
+   * (DSD rate / 16: DSD64 -> 176.4 kHz) the device accepts. Everything else (DST, multichannel, shared mode, a DAC without that rate) is converted to PCM.
+   */
+  dopFor(track) {
+    const c = this.cfg; if (!c || !track) return false;
+    const d = c.dsd || {};
+    if (d.mode !== 'dop' || c.mode !== 'exclusive') return false;
+    if (!/^dsd_(lsbf|msbf)/.test(track.codecName || '') || track.channels !== 2 || !/\.(dsf|dff)$/i.test(track.path || '')) return false;
+    const r = Number(track.sampleRate) || 0;
+    if (!r || r % 2822400 !== 0) return false;
+    return !this.caps.length || this.caps.includes(r / 16);
+  }
+
   rateFor(track) {
     const cfg = this.cfg;
+    if (this.dopFor(track)) return track.sampleRate / 16;
     const caps = this.caps.length ? this.caps : [44100, 48000];
     const fixed = cfg.fixedRate && caps.includes(cfg.fixedRate) ? cfg.fixedRate : (caps.includes(44100) ? 44100 : caps[0]);
     if (!cfg.matchRate && this.devRate) return this.devRate;
     if (!cfg.matchRate) return fixed;
-    const dsd = track.codecName && track.codecName.startsWith('dsd_');
-    const src = dsd ? 176400 : track.sampleRate || 44100;
+    const dsd = track.codecName && (track.codecName.startsWith('dsd_') || track.codecName === 'dst');
+    const want = Number((cfg.dsd || {}).pcmRate) || 0;                      // DSD to PCM: 0 = automatic (176.4 kHz), or 88200 / 176400 / 352800
+    const src = dsd ? ([88200, 176400, 352800].includes(want) ? want : 176400) : track.sampleRate || 44100;
     if (caps.includes(src)) return src;
     const fam = src % 44100 === 0 ? 44100 : 48000;
     const same = caps.filter((r) => r % fam === 0 && r >= src).sort((a, b) => a - b);
@@ -156,15 +174,16 @@ class NativeEngine extends EventEmitter {
     return same2.length ? same2[0] : fixed;
   }
 
-  async _open(rate) {
+  async _open(rate, dop = false) {
     const c = this.cfg;
     this.eoqSent = false;
-    await this._send('O', `${c.mode}|${c.deviceId || ''}|${rate}|${c.bits || 0}|${c.bufferMs || 0}`);
+    await this._send('O', `${c.mode}|${c.deviceId || ''}|${rate}|${c.bits || 0}|${c.bufferMs || 0}|${dop ? 1 : 0}`);
     const r = await this._wait((k, rest) => k === 'fmt' || (k === 'err'), 8000);
     if (r.kind === 'err') throw new Error(r.rest);
     const m = /^(\d+) (\d+) (\w+) (.*)$/.exec(r.rest);
     this.devRate = m ? Number(m[1]) : rate;
     this.dev = m ? { rate: Number(m[1]), bits: Number(m[2]), mode: m[3], name: m[4] } : { rate };
+    this.devDop = !!dop; this.dev.dop = !!dop;
     await this._applyDsp();
     this.hist = new Float32Array(HISTORY_FRAMES * 2);
     this.emit('event', { t: 'device', device: this.dev });
@@ -189,9 +208,9 @@ class NativeEngine extends EventEmitter {
     const needCaps = !this.caps.length || this._capsKey !== `${this.cfg.mode}|${this.cfg.deviceId}`;
     if (needCaps) { await this.queryCaps(this.cfg); this._capsKey = `${this.cfg.mode}|${this.cfg.deviceId}`; }
     if (my !== this.token) return;
-    const rate = this.rateFor(track);
-    if (!this.devRate || this.devRate !== rate || this._openKey !== this._key()) {
-      await this._open(rate);
+    const rate = this.rateFor(track), dop = this.dopFor(track);
+    if (!this.devRate || this.devRate !== rate || !!this.devDop !== dop || this._openKey !== this._key()) {
+      await this._open(rate, dop);
       this._openKey = this._key();
     }
     if (my !== this.token) return;
@@ -199,7 +218,7 @@ class NativeEngine extends EventEmitter {
     this.playing = !!autoplay;
     await this._send('S', autoplay ? '1' : '0');
     this.next = null;
-    this.gen = feed({ library: this.library, heads: this.heads, first: spec, rateFor: (t) => this.rateFor(t), getNext: () => this.next, takeNext: () => { const n = this.next; this.next = null; return n; }, crossfade: this.crossfade });
+    this.gen = feed({ library: this.library, heads: this.heads, first: spec, rateFor: (t) => this.rateFor(t), dopFor: (t) => this.dopFor(t), dsd: this.cfg.dsd || null, downmix: this.downmix, getNext: () => this.next, takeNext: () => { const n = this.next; this.next = null; return n; }, crossfade: this.crossfade });
     this._run(this.gen, my).catch((e) => { if (my === this.token) this.emit('event', { t: 'error', message: e.message }); });
   }
 
@@ -224,13 +243,13 @@ class NativeEngine extends EventEmitter {
     for await (const ev of gen) {
       if (my !== this.token) return;
       if (ev.k === 'start') {
-        if (ev.rate !== this.devRate) {          // sample rate changes between tracks: play out, reopen the device
+        if (ev.rate !== this.devRate || !!ev.dop !== !!this.devDop) {          // sample rate (or PCM <-> DSD over PCM) changes between tracks: play out, reopen the device
           this.eoqSent = true; this._switching = true;
           const drained = this._wait((k, r) => k === 'drained' && Number(r) === this.epoch, 600000).catch(() => {});
           await this._send('Q', String(this.epoch));
           await drained;
           if (my !== this.token) { this._switching = false; return; }
-          await this._open(ev.rate);
+          await this._open(ev.rate, !!ev.dop);
           this._switching = false;
           this._openKey = this._key();
           await this._flush();
@@ -260,9 +279,11 @@ class NativeEngine extends EventEmitter {
 
   _record(buf, frames) {
     const h = this.hist; if (!h) return;
+    const dop = this.devDop;                  // DoP frames are DSD bits, not samples: the visualisers get a rough level from the bit density
     for (let i = 0; i < frames; i++) {
       const idx = ((this.sent + i) % HISTORY_FRAMES) * 2;
-      h[idx] = buf.readFloatLE(i * 8); h[idx + 1] = buf.readFloatLE(i * 8 + 4);
+      const a = buf.readFloatLE(i * 8), b = buf.readFloatLE(i * 8 + 4);
+      h[idx] = dop ? dopLevel(a) : a; h[idx + 1] = dop ? dopLevel(b) : b;
     }
   }
 
@@ -279,7 +300,7 @@ class NativeEngine extends EventEmitter {
       await this._send('S', '0');
       await this._flush();
       await this._send('K');          // release the device so other programs can use it
-      this.devRate = 0; this.dev = null; this._openKey = null;
+      this.devRate = 0; this.dev = null; this._openKey = null; this.devDop = false;
     }
   }
 

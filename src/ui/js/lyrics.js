@@ -1,12 +1,12 @@
 // Lyrics UI: the view (used on top of the cover and in fullscreen), the loader and the fullscreen mode.
 // Lyrics are only fetched while a lyrics view is actually visible, so nothing is looked up (or sent anywhere) unless you use the feature.
 import { api } from './api.js';
-import { S, on, persist } from './state.js';
+import { S, on, persist, emit } from './state.js';
 import { P, toggle, next, prev, seekTo } from './playback.js';
 import { engine } from './player.js';
 import { fmtTime, escapeHtml, displayArtist } from './fmt.js';
 import { ICON } from './icons.js';
-import { indexAt, stateOf, sourceLabel } from './lyriclogic.js';
+import { indexAt, stateOf, sourceLabel, stampText, buildLrc, nudge } from './lyriclogic.js';
 import { toast, modal } from './dialogs.js';
 import { openMenu } from './menus.js';
 import { loadBackdrop } from './backdrop.js';
@@ -46,14 +46,16 @@ export class LyricsView {
       this.inner.innerHTML = `<div class="ly-msg"><span>${st.state === 'loading' ? 'Looking for lyrics…' : ''}</span></div>`;
       return;
     }
-    if (st.state === 'instrumental') { this.inner.innerHTML = '<div class="ly-msg"><b>Instrumental</b><span>This song has no lyrics.</span></div>'; return; }
+    if (st.state === 'instrumental') { this.inner.innerHTML = `<div class="ly-msg"><b>Instrumental</b><span>${d && d.markedInstrumental ? 'You marked this song as an instrumental (right-click the cover to undo that).' : 'This song has no lyrics.'}</span></div>`; return; }
     if (st.state === 'error' || st.state === 'none') {
       const online = d ? d.onlineEnabled : true;
       const hint = st.state === 'error' ? escapeHtml(st.error || 'Could not load lyrics.')
-        : online ? 'Prism looked beside the song (.lrc), in its tags and on LRCLIB.'
-          : 'Online lookup is off. Turn it on in Settings › Lyrics, or put a .lrc file next to the song.';
+        : d && d.skipped === 'song' ? 'Online search is off for this song (right-click the cover to switch it on again).'
+          : d && d.skipped === 'genre' ? 'Online search is off for this genre (Settings › Lyrics).'
+            : online ? 'Prism looked beside the song (.lrc), in its tags and on the lyrics sites that are switched on.'
+              : 'Online lookup is off. Turn it on in Settings › Lyrics, or put a .lrc file next to the song.';
       const note = d && d.error ? `<span>${escapeHtml(d.error)}</span>` : '';
-      this.inner.innerHTML = `<div class="ly-msg"><b>No lyrics found</b><span>${hint}</span>${note}${online ? '<button class="btn ly-retry" type="button">Search again</button>' : ''}</div>`;
+      this.inner.innerHTML = `<div class="ly-msg"><b>No lyrics found</b><span>${hint}</span>${note}${online && !(d && d.skipped) ? '<button class="btn ly-retry" type="button">Search again</button>' : ''}</div>`;
       return;
     }
     this.synced = !!d.synced;
@@ -62,7 +64,7 @@ export class LyricsView {
       const cls = 'ly-line' + (blank ? ' gap' : '') + (this.synced ? ' timed' : ' plain');
       return `<div class="${cls}" data-i="${i}"${this.synced ? ` data-t="${l.t}"` : ''}>${blank ? '' : escapeHtml(l.text)}</div>`;
     });
-    const src = sourceLabel(d);
+    const src = sourceLabel(d) + (d.userOffset ? ` · timing ${d.userOffset > 0 ? '+' : '−'}${(Math.abs(d.userOffset) / 1000).toFixed(1)} s` : '');
     const note = d.error ? `<div class="ly-note">${escapeHtml(d.error)}</div>` : '';
     this.inner.innerHTML = `${spacer}${rows.join('')}<div class="ly-src">${src ? 'Lyrics: ' + escapeHtml(src) : ''}</div>${note}${spacer}`;
     this.nodes = Array.from(this.inner.querySelectorAll('.ly-line'));
@@ -160,17 +162,115 @@ function manualDialog(track) {
 async function removeManual(track) {
   try { await api.post('/api/lyrics/manual', { id: track.id, text: '' }); toast('Your lyrics were removed.', { ms: 1800 }); loadLyrics(track); } catch (e) { toast(e.message, { error: true }); }
 }
+// ------------------------------------------------------------------------------------ per song: timing, instrumental, online search, saving
+const curData = (t) => (LY.data && LY.track && t && LY.track.id === t.id ? LY.data : null);
+async function setPrefs(track, patch, msg) {
+  try {
+    const d = await api.post('/api/lyrics/prefs', Object.assign({ id: track.id }, patch));
+    if (LY.track && LY.track.id === track.id) { LY.data = d; LY.state = stateOf(d); push(); }
+    if (msg) toast(msg(d), { ms: 1600 });
+  } catch (e) { toast(e.message, { error: true }); }
+}
+/** Lines earlier (+) or later (−) by `ms` for the playing song (hotkeys and the cover menu) */
+export function shiftLyrics(ms) {
+  const t = P.cur ? P.cur.track : null; if (!t) return;
+  const now = (curData(t) && curData(t).userOffset) || 0, v = nudge(now, ms);
+  setPrefs(t, { offset: v }, () => (v ? `Lyrics timing: ${v > 0 ? '+' : '−'}${(Math.abs(v) / 1000).toFixed(1)} s (${v > 0 ? 'earlier' : 'later'})` : 'Lyrics timing reset'));
+}
+async function saveLyricsTo(track, to) {
+  try {
+    const r = await api.post('/api/lyrics/save', { id: track.id, to });
+    toast(r.saved.length ? (to === 'tag' ? 'Lyrics written into the song\'s tags.' : 'Saved as ' + r.lrcPath.split(/[\\/]/).pop() + ' next to the song.') : 'That file already has these lyrics.', { ms: 2600 });
+    if (to === 'tag') emit('library-changed');
+  } catch (e) { toast('Could not save the lyrics: ' + e.message, { error: true, ms: 5000 }); }
+}
 function coverMenu(e) {
   const t = P.cur ? P.cur.track : null;
   e.preventDefault();
   if (!t) return;
-  const mine = !!(LY.data && LY.data.manual && LY.track && LY.track.id === t.id);
+  const d = curData(t), pr = (d && d.prefs) || {};
+  const mine = !!(d && d.manual);
+  const has = !!(d && d.found && !d.instrumental && d.lines && d.lines.some((l) => l.text));
+  const off = pr.offset || 0;
   openMenu([
     { label: mine ? 'Edit my lyrics…' : 'Add synced lyrics…', action: () => manualDialog(t) },
+    { label: 'Sync the lyrics to the music…', disabled: !has, action: () => syncEditor(t) },
     ...(mine ? [{ label: 'Remove my lyrics', action: () => removeManual(t) }] : []),
     { sep: true },
-    { label: 'Search for lyrics again', action: () => { if (!S.layout.lyrics && !fsOpen) setLyricsOn(true); loadLyrics(t, true); } },
+    { label: `Timing${off ? ` (${off > 0 ? '+' : '−'}${(Math.abs(off) / 1000).toFixed(1)} s)` : ''}`, disabled: !(d && d.synced), submenu: [
+      { label: 'Lines earlier by 0.5 s', action: () => shiftLyrics(500) },
+      { label: 'Lines earlier by 0.1 s', action: () => shiftLyrics(100) },
+      { label: 'Lines later by 0.1 s', action: () => shiftLyrics(-100) },
+      { label: 'Lines later by 0.5 s', action: () => shiftLyrics(-500) },
+      { sep: true },
+      { label: 'Reset the timing', disabled: !off, action: () => setPrefs(t, { offset: 0 }, () => 'Lyrics timing reset') },
+    ] },
+    { label: 'Save lyrics', disabled: !has || !!t.cue, submenu: [
+      { label: 'As an .lrc file next to the song', action: () => saveLyricsTo(t, 'lrc') },
+      { label: 'Into the song\'s tags', action: () => saveLyricsTo(t, 'tag') },
+      { label: 'Both', action: () => saveLyricsTo(t, 'both') },
+    ] },
+    { sep: true },
+    { label: 'Instrumental (no lyrics)', checked: !!pr.instrumental, action: () => setPrefs(t, { instrumental: !pr.instrumental }, (x) => (x.prefs.instrumental ? 'Marked as an instrumental: no lyrics are looked for.' : 'No longer marked as an instrumental.')) },
+    { label: 'Never search online for this song', checked: !!pr.noSearch, action: () => setPrefs(t, { noSearch: !pr.noSearch }, (x) => (x.prefs.noSearch ? 'This song is never looked up online.' : 'Online search is on again for this song.')) },
+    { label: 'Search for lyrics again', disabled: !!(pr.instrumental || pr.noSearch), action: () => { if (!S.layout.lyrics && !fsOpen) setLyricsOn(true); loadLyrics(t, true); } },
   ], e.clientX, e.clientY);
+}
+
+// ------------------------------------------------------------------------------------ the sync editor: play the song and tap Enter on each line
+function syncEditor(track) {
+  const d = curData(track); if (!d) return;
+  const rows = d.lines.filter((l, i, a) => l.text || (i > 0 && a[i - 1].text)).map((l) => ({ t: d.synced ? l.t : null, text: l.text || '' }));
+  let sel = rows.findIndex((r) => r.t == null); if (sel < 0) sel = 0;
+  const body = document.createElement('div');
+  body.innerHTML = `<p class="note" style="margin:0 0 8px">Play the song and press <b>Enter</b> the moment each highlighted line starts: it gets that time and the next line is picked.
+    <b>↑ ↓</b> pick a line · <b>[ ]</b> move its time by 0.1 s · <b>Backspace</b> clear it · <b>P</b> play / pause · <b>←</b> back 3 s · click a time to hear from there.</p>
+    <div class="sy-bar"><button class="btn" id="sy-play" type="button">Play / pause</button><button class="btn" id="sy-back" type="button">← 3 s</button><span class="sy-now" id="sy-now">0:00.00</span><span class="grow"></span><button class="btn" id="sy-clear" type="button">Clear all times</button></div>
+    <div class="sy-list" id="sy-list" tabindex="0"></div>`;
+  const list = body.querySelector('#sy-list'), now = body.querySelector('#sy-now');
+  const draw = () => {
+    list.innerHTML = rows.map((r, i) => `<div class="sy-row${i === sel ? ' sel' : ''}${r.text ? '' : ' gap'}" data-i="${i}"><button type="button" class="sy-t" data-i="${i}" tabindex="-1">${r.t == null ? '--:--.--' : stampText(r.t)}</button><span>${r.text ? escapeHtml(r.text) : '<i>(pause)</i>'}</span></div>`).join('');
+    const n = list.querySelector('.sy-row.sel'); if (n) n.scrollIntoView({ block: 'nearest' });
+  };
+  const pos = () => engine.position || 0;
+  list.addEventListener('click', (e) => {
+    const b = e.target.closest('.sy-t'); if (b) { const r = rows[+b.dataset.i]; if (r.t != null) seekTo(Math.max(0, r.t - 1)); }
+    const row = e.target.closest('.sy-row'); if (row) { sel = +row.dataset.i; draw(); }
+  });
+  const keys = (e) => {
+    if (!document.body.contains(list)) { document.removeEventListener('keydown', keys, true); return; }
+    if (e.target && (e.target.tagName === 'BUTTON' && e.key === 'Enter' && e.target.closest('.modal-foot'))) return;
+    let used = true;
+    if (e.key === 'Enter') { rows[sel].t = Math.round(pos() * 100) / 100; if (sel < rows.length - 1) sel++; }
+    else if (e.key === 'ArrowDown') sel = Math.min(rows.length - 1, sel + 1);
+    else if (e.key === 'ArrowUp') sel = Math.max(0, sel - 1);
+    else if (e.key === '[' || e.key === ']') { if (rows[sel].t != null) rows[sel].t = Math.max(0, Math.round((rows[sel].t + (e.key === ']' ? 0.1 : -0.1)) * 100) / 100); }
+    else if (e.key === 'Backspace' || e.key === 'Delete') rows[sel].t = null;
+    else if (e.key === 'p' || e.key === 'P') toggle();
+    else if (e.key === 'ArrowLeft') seekTo(Math.max(0, pos() - 3));
+    else used = false;
+    if (used) { e.preventDefault(); e.stopPropagation(); draw(); }
+  };
+  document.addEventListener('keydown', keys, true);
+  body.querySelector('#sy-play').addEventListener('click', () => toggle());
+  body.querySelector('#sy-back').addEventListener('click', () => seekTo(Math.max(0, pos() - 3)));
+  body.querySelector('#sy-clear').addEventListener('click', () => { rows.forEach((r) => { r.t = null; }); sel = 0; draw(); });
+  const clock = setInterval(() => { if (!document.body.contains(now)) { clearInterval(clock); return; } now.textContent = stampText(pos()); }, 50);
+  draw();
+  modal({
+    title: `Sync "${track.title}"`, body, width: '680px',
+    onClose: () => { clearInterval(clock); document.removeEventListener('keydown', keys, true); },
+    buttons: [{ label: 'Cancel' }, { label: 'Save', primary: true, onClick: async () => {
+      const text = buildLrc(rows);
+      if (!text) { toast('Give at least one line a time first (press Enter while it is sung).', { error: true }); return false; }
+      try {
+        await api.post('/api/lyrics/manual', { id: track.id, text });
+        await api.post('/api/lyrics/prefs', { id: track.id, offset: 0 });            // the times already include any offset
+      } catch (e) { toast(e.message, { error: true }); return false; }
+      toast('Synced lyrics saved (right-click the cover › Save lyrics to put them next to the song).', { ms: 3200 }); loadLyrics(track);
+    } }],
+  });
+  setTimeout(() => list.focus(), 0);
 }
 
 // ------------------------------------------------------------------------------------ cover overlay
@@ -283,11 +383,17 @@ export function initLyrics({ slider }) {
   on('nowplaying', ({ track }) => { if (fsOpen) setFsMeta(track); ensureLoaded(); kick(); });
   on('playstate', (s) => { fsEls.play.innerHTML = s === 'playing' || s === 'loading' ? ICON.pause : ICON.play; kick(); });
   on('engine:time', () => { if (wanted() && P.state !== 'playing') kick(); });
-  on('settings', () => { if (wanted() && LY.track) loadLyrics(LY.track); });         // e.g. online lookup switched on/off
+  on('settings', () => { applyLyricsLook(); if (wanted() && LY.track) loadLyrics(LY.track); });         // e.g. online lookup switched on/off
   on('theme', () => {});
   on('coverrev', () => { if (fsOpen && P.cur) { fsEls.root.dataset.cover = ''; setFsMeta(P.cur.track); } });
   on('settings', () => { if (fsOpen && P.cur) { fsEls.root.dataset.cover = ''; setFsMeta(P.cur.track); } });        // (the blur strength may have changed)
-  applyLyricsLayout();
+  applyLyricsLayout(); applyLyricsLook();
   if (S.layout.lyrics) ensureLoaded();
+}
+/** Settings › Lyrics: how sung lines look (dim | faint | bright) and whether lines fade */
+export function applyLyricsLook() {
+  const l = (S.settings && S.settings.lyrics) || {}, h = document.documentElement;
+  h.dataset.lyPast = ['dim', 'faint', 'bright'].includes(l.past) ? l.past : 'dim';
+  h.dataset.lyFade = l.fade === false ? '0' : '1';
 }
 export { toast };

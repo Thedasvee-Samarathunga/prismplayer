@@ -29,7 +29,7 @@ const FFPROBE = findBin('ffprobe');
 const AUDIO_EXT = new Set([
   '.mp3', '.flac', '.wav', '.wave', '.aac', '.m4a', '.m4b', '.alac', '.ogg', '.oga', '.opus', '.spx',
   '.dsf', '.dff', '.wv', '.ape', '.wma', '.mpc', '.mp2', '.tta', '.aiff', '.aif', '.aifc', '.mka', '.ac3', '.dts', '.w64',
-]);
+, '.iso']);
 const IMAGE_EXT = new Set(['.jpg', '.jpeg', '.png', '.webp', '.bmp', '.gif']);
 const MIME = {
   '.mp3': 'audio/mpeg', '.flac': 'audio/flac', '.wav': 'audio/wav', '.wave': 'audio/wav',
@@ -70,6 +70,28 @@ function execFileP(bin, args, opts) {
 // ---------------------------------------------------------------------------------------------
 // Probing
 // ---------------------------------------------------------------------------------------------
+/**
+ * The real bit rate around `sec` seconds into a track (kbit/s), measured from the packets of a 2-second window (VBR MP3 / AAC / Opus, FLAC ...).
+ * null when it cannot be measured (DSD, SACD images, PCM is constant anyway). Remembered per track and 2-second slot.
+ */
+const brCache = new Map();
+async function bitrateAt(track, sec) {
+  if (!track || track.sacd || !track.codecName || /^(pcm_|dsd_)/.test(track.codecName) || track.codecName === 'dst') return null;
+  const at = Math.max(0, Math.floor((Number(sec) || 0) / 2) * 2), start = (track.cueStart > 0 ? track.cueStart : 0) + at;
+  const key = `${track.id}|${track.mtime || 0}|${at}`;
+  if (brCache.has(key)) return brCache.get(key);
+  let kbps = null;
+  try {
+    const { stdout } = await execFileP(FFPROBE, ['-v', 'error', '-select_streams', 'a:0', '-read_intervals', `${start.toFixed(3)}%+2`, '-show_entries', 'packet=size,duration_time', '-of', 'csv=p=0', track.path], { timeout: 8000, low: true });
+    let bytes = 0, dur = 0;
+    for (const line of String(stdout).split(/\r?\n/)) { const [d, s] = line.split(','); const dd = parseFloat(d), ss = parseInt(s, 10); if (dd > 0 && ss > 0) { dur += dd; bytes += ss; } }
+    if (dur > 0.2) kbps = Math.round((bytes * 8) / dur / 1000);
+  } catch (_) { kbps = null; }
+  brCache.set(key, kbps);
+  if (brCache.size > 400) brCache.delete(brCache.keys().next().value);
+  return kbps;
+}
+
 async function probeRaw(file) {
   const { stdout } = await execFileP(FFPROBE, [
     '-v', 'error', '-print_format', 'json', '-show_format', '-show_streams', file,
@@ -132,7 +154,9 @@ function codecLabel(codecName, ext, sampleRate, formatName) {
     case 'musepack7': case 'musepack8': return 'Musepack';
     case 'wmav1': case 'wmav2': case 'wmapro': case 'wmalossless': return 'WMA';
     case 'ac3': return 'AC3';
-    case 'dts': return 'DTS';
+    case 'dts': return /^\.wav/.test(ext) ? 'DTS in WAV' : 'DTS';                     // a DTS-CD rip: DTS audio inside what looks like a 16-bit WAV (ffmpeg detects it)
+    case 'eac3': return 'E-AC3';
+    case 'truehd': return 'TrueHD';
     default: return (c || ext.replace('.', '') || '?').toUpperCase();
   }
 }
@@ -185,6 +209,7 @@ function normalizeProbe(p, file, stat) {
     genre: tags.genre || '',
     composer: tags.composer || '',
     comment: tags.comment || '',
+    rating: ratingOf(tags),
     track: trackNo, trackTotal, disc: discNo, discTotal,
     duration,
     codecName,
@@ -209,7 +234,60 @@ function normalizeProbe(p, file, stat) {
 
 async function probeTrack(file) {
   const [stat, raw] = await Promise.all([fs.promises.stat(file), probeRaw(file)]);
-  return normalizeProbe(raw, file, stat);
+  const t = normalizeProbe(raw, file, stat);
+  if (!t.rating && /\.(mp3|aiff?|wav)$/i.test(file)) t.rating = await popmRating(file).catch(() => 0);       // ID3 POPM: ffprobe does not show it
+  return t;
+}
+
+// ---------------------------------------------------------------------------------------------
+// Ratings (0 = none, 1..5 stars): Vorbis / APE "RATING" (1-5 or 0-100), FMPS_RATING (0.0-1.0), MP4 "rate" (0-100), ID3 POPM (0-255, the Windows steps)
+// ---------------------------------------------------------------------------------------------
+function ratingOf(tags) {
+  const num = (v) => { const n = parseFloat(String(v == null ? '' : v).replace(',', '.')); return Number.isFinite(n) ? n : null; };
+  const f = num(tags.fmps_rating);
+  if (f != null && f > 0 && f <= 1) return Math.max(1, Math.round(f * 5));
+  for (const k of ['rating', 'rate', 'rating wmp']) {
+    const v = num(tags[k]);
+    if (v == null || v <= 0) continue;
+    if (v <= 5) return Math.round(v);
+    if (v <= 100) return Math.max(1, Math.round(v / 20));
+    if (v <= 255) return popmStars(v);
+  }
+  return 0;
+}
+const popmStars = (b) => (!b ? 0 : b < 32 ? 1 : b < 96 ? 2 : b < 160 ? 3 : b < 224 ? 4 : 5);
+/** the star rating of the first POPM frame of the ID3v2 tag at the start of a file (or in the "id3 " chunk of a WAV / AIFF) */
+async function popmRating(file) {
+  const fd = await fs.promises.open(file, 'r');
+  try {
+    const head = Buffer.alloc(12); await fd.read(head, 0, 12, 0);
+    let at = 0;
+    if (head.toString('latin1', 0, 3) !== 'ID3') {                         // WAV / AIFF: look for an "id3 " / "ID3 " chunk
+      if (!/^(RIFF|FORM)$/.test(head.toString('latin1', 0, 4))) return 0;
+      const big = head.toString('latin1', 0, 4) === 'FORM', st = await fd.stat(); let pos = 12; at = -1;
+      for (let i = 0; i < 64 && pos + 8 <= st.size; i++) {
+        const c = Buffer.alloc(8); await fd.read(c, 0, 8, pos);
+        const id = c.toString('latin1', 0, 4).toLowerCase(), len = big ? c.readUInt32BE(4) : c.readUInt32LE(4);
+        if (id === 'id3 ') { at = pos + 8; break; }
+        pos += 8 + len + (len & 1);
+      }
+      if (at < 0) return 0;
+    }
+    const h = Buffer.alloc(10); await fd.read(h, 0, 10, at);
+    if (h.toString('latin1', 0, 3) !== 'ID3') return 0;
+    const ver = h[3], size = ((h[6] & 0x7f) << 21) | ((h[7] & 0x7f) << 14) | ((h[8] & 0x7f) << 7) | (h[9] & 0x7f);
+    if (ver < 3 || size > (8 << 20)) return 0;
+    const body = Buffer.alloc(size); await fd.read(body, 0, size, at + 10);
+    let p = (h[5] & 0x40) ? 4 + (ver === 4 ? ((body[0] & 0x7f) << 21 | (body[1] & 0x7f) << 14 | (body[2] & 0x7f) << 7 | (body[3] & 0x7f)) - 4 : body.readUInt32BE(0)) : 0;
+    while (p + 10 <= body.length) {
+      const id = body.toString('latin1', p, p + 4);
+      if (!/^[A-Z0-9]{4}$/.test(id)) break;
+      const len = ver === 4 ? ((body[p + 4] & 0x7f) << 21) | ((body[p + 5] & 0x7f) << 14) | ((body[p + 6] & 0x7f) << 7) | (body[p + 7] & 0x7f) : body.readUInt32BE(p + 4);
+      if (id === 'POPM') { const f = body.subarray(p + 10, p + 10 + len); const z = f.indexOf(0); return z >= 0 && z + 1 < f.length ? popmStars(f[z + 1]) : 0; }
+      p += 10 + len;
+    }
+    return 0;
+  } finally { await fd.close(); }
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -380,6 +458,8 @@ async function binariesOk() {
 }
 
 module.exports = {
+  ratingOf, popmRating,
+  bitrateAt,
   lowPriority, FFMPEG, FFPROBE, AUDIO_EXT, MIME, isAudioFile, isCueFile, isImageFile, trackId,
   probeRaw, normalizeProbe, probeTrack, scanReplayGain, extractEmbeddedCover, extractEmbeddedCoverNow, scaleImageFile, scaleImageFileNow, scaleImageBuffer, renderBackdrop, backdropFilter, findFolderCover,
   transcodePlan, wavHeader, spawnPcm, binariesOk,

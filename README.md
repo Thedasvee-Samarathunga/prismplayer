@@ -75,6 +75,14 @@ A foobar2000 inspired music player whose whole interface takes its colours from 
 * **12 visualisers**, any panel can be swapped by right-clicking it (spectrum, LED, mirrored, curve, circular, oscilloscope, stereo phase scope,
   spectrogram, level meters, VU needles, level history, bass ripples). The choice is remembered.
 * **Scrobbling:** Last.fm and ListenBrainz, with a persistent offline queue (nothing is lost when you are offline).
+* **2.2: more lyrics** from QQ Music, Genius and (optional) Musixmatch; right-click the cover to **sync lyrics yourself** (press Enter on each line), fix the **timing** (also Alt+Up / Alt+Down), **save** them as an .lrc or into the tags, mark an **instrumental**; select songs > *Search for lyrics* looks up many at once.
+* **2.2: Discord** "Listening to" status (Settings > Connect, needs a free Discord application ID) and a **phone remote** for your Wi-Fi (Settings > Connect, password protected).
+* **2.2: Milkdrop** visualiser (Butterchurn, 100 presets, auto-change, fullscreen): right-click a visualiser.
+* **2.2: DSD over PCM (DoP)** to DACs that play DSD (WASAPI exclusive, bit for bit), PCM rate and low-pass choice for DSD, and **SACD disc images (.iso)** in the library (stereo / multichannel, DSD and DST).
+* **2.2: surround** — DTS hidden in WAV files is recognised; surround downmix: standard, with LFE, or Dolby Pro Logic II.
+* **2.2: live format** in the status bar: the real bit rate as it plays, and whether the path is **bit-perfect** (hover for what changes the sound).
+* **2.2: playlist columns** — right-click the header: 23 columns incl. rating, plays, first / last played, codec, bit rate, sample rate; drag to move and resize.
+* **2.2: light look for bright covers**, colour change speed, and a **play history** of this PC (export as CSV; play counts from Last.fm, this PC or both).
   A track counts after half its length or 4 minutes, whichever is first; tracks under 30 s are skipped.
 * Play counts / first and last played, drag & drop, shuffle / repeat, stop-after-current, media keys, resume on start.
 

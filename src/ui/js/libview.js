@@ -6,7 +6,7 @@ import { VList } from './vlist.js';
 import { escapeHtml } from './fmt.js';
 import { ICON } from './icons.js';
 import { openMenu } from './menus.js';
-import { playTracks, playSingle, enqueue, enqueueNew, revealTrack, editTags, downloadArt } from './actions.js';
+import { playTracks, playSingle, enqueue, enqueueNew, revealTrack, editTags, downloadArt, searchLyrics } from './actions.js';
 import { warmSelection } from './playback.js';
 
 let rows = [], tree = [], selKey = null, vl;
@@ -77,7 +77,7 @@ function contextMenu(e, i) {
     { label: 'Play', action: () => activate(i) },
     { label: 'Add to current playlist', action: () => enqueue(r.ids) },
     { label: 'Add to new playlist', action: () => enqueueNew(r.ids, label.slice(0, 40)) },
-    ...(r.ids.length ? [{ sep: true }, { label: 'Edit metadata…', action: () => editTags(r.ids) }, { label: 'Download album art', action: () => downloadArt(r.ids[0]) }, { label: 'Open containing folder', action: () => revealTrack(r.ids[0]) }] : []),
+    ...(r.ids.length ? [{ sep: true }, { label: 'Edit metadata…', action: () => editTags(r.ids) }, { label: 'Download album art', action: () => downloadArt(r.ids[0]) }, { label: `Search for lyrics (${r.ids.length} song${r.ids.length === 1 ? '' : 's'})`, action: () => searchLyrics(r.ids) }, { label: 'Open containing folder', action: () => revealTrack(r.ids[0]) }] : []),
     ...(r.expandable ? [{ label: r.expanded ? 'Collapse' : 'Expand', action: () => toggle(i) }] : []),
   ], e.clientX, e.clientY);
 }

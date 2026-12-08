@@ -3,7 +3,7 @@
 // Colours always come from the album.
 import { api } from './api.js';
 import { S, emit, on } from './state.js';
-import { buildTheme, defaultTheme, extractPalette, toHex, checkTheme } from './color.js';
+import { buildTheme, defaultTheme, extractPalette, toHex, checkTheme, lookFor } from './color.js';
 import { loadBackdrop } from './backdrop.js';
 
 const CSS_VAR = {
@@ -28,7 +28,8 @@ export function styleOf(settings) {
   if (settings && settings.dynamicColors === false) colors = 'mono';
   const look = colors === 'mono' ? 'flat' : (LOOK_MAP[a.look] || 'flat');
   const blur = colors !== 'mono' && a.blur === 'cover' ? 'cover' : 'off', amt = Number(a.blurAmount);
-  return { colors, look, blur, blurAmount: amt === 0 || amt === 2 ? amt : 1, square: !!a.square, perf: ['smooth', 'balanced', 'light'].includes(a.perf) ? a.perf : 'balanced' };
+  const fade = Number(a.fade);
+  return { colors, look, blur, blurAmount: amt === 0 || amt === 2 ? amt : 1, square: !!a.square, perf: ['smooth', 'balanced', 'light'].includes(a.perf) ? a.perf : 'balanced', autoLight: colors !== 'mono' && !!a.autoLight, fade: Number.isFinite(fade) && fade >= 0 && fade <= 3 ? fade : 0.6 };
 }
 /** Square corners: every element loses its rounding (CSS reads html[data-square]; the canvas visualisers read the same flag). */
 export function applyShape(settings) {
@@ -121,7 +122,7 @@ export async function themeForTrack(track) {
   const pal = await loadPalette(track, st.colors === 'vivid' || st.colors === 'super');
   if (my !== token) return;                                   // a newer track was started meanwhile
   if (!pal || !pal.length) { applyTheme(defaultTheme(st.look, st.blur)); setBackdrop(null); return; }
-  const theme = buildTheme(pal, { mode: st.colors === 'super' ? 'vivid' : st.colors, boost: st.colors === 'super', look: st.look, blur: st.blur });
+  const theme = buildTheme(pal, { mode: st.colors === 'super' ? 'vivid' : st.colors, boost: st.colors === 'super', look: lookFor(st.look, pal, st.autoLight), blur: st.blur });     // a bright cover may get the light look (Settings > Appearance)
   applyTheme(theme);
   // the blurred cover behind the window: made once per cover by the server (more colourful and darker; never brighter than the theme's contrast model assumes), then just shown
   const bright = theme.backdrop && theme.backdrop.max != null ? theme.backdrop.max : 0.55;
@@ -129,10 +130,12 @@ export async function themeForTrack(track) {
   if (my !== token) return;
   setBackdrop(url);
 }
+/** how fast the colours change to the next cover (Settings > Appearance: 0 = at once) */
+export function applyFade(settings) { const f = styleOf(settings).fade; document.documentElement.style.setProperty('--theme-fade', f + 's'); document.documentElement.style.setProperty('--theme-fade-bd', (f ? Math.max(f, 0.3) * 1.8 : 0) + 's'); }
 export function initTheme() {
-  applyShape(S.settings);
+  applyShape(S.settings); applyFade(S.settings);
   { const st0 = styleOf(S.settings); applyTheme(defaultTheme(st0.look, st0.blur)); }
   on('nowplaying', ({ track }) => themeForTrack(track));
   on('coverrev', () => { if (window.__prismCurrentTrack) themeForTrack(window.__prismCurrentTrack()); });        // art changed (a cover was downloaded): the colours and the background follow
-  on('settings', () => { applyShape(S.settings); if (window.__prismCurrentTrack) themeForTrack(window.__prismCurrentTrack()); });
+  on('settings', () => { applyShape(S.settings); applyFade(S.settings); if (window.__prismCurrentTrack) themeForTrack(window.__prismCurrentTrack()); });
 }

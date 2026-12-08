@@ -12,6 +12,7 @@ const path = require('path');
 const fs = require('fs');
 const os = require('os');
 const boot = require('./boot');
+const { DiscordPresence, buildActivity } = require('./discord');
 
 // the Windows taskbar groups windows, pins and shows the icon by this id (it must match the installer's appId, see package.json)
 if (typeof app.setAppUserModelId === 'function') app.setAppUserModelId('com.prism.player');
@@ -108,7 +109,9 @@ async function startTheServer() {
     preferredPort: PREFERRED_PORT,
     // "Open containing folder": Explorer with the song selected (or just the folder when the song is gone)
     reveal: (p, isDir) => { if (isDir) shell.openPath(p); else shell.showItemInFolder(p); },
+    onSettings: () => applyDiscord(),
   });
+  applyDiscord();
   log('local server on ' + server.url);
   return server;
 }
@@ -247,6 +250,35 @@ function applyThumbar(st) {
     ]);
   } catch (e) { thumbKey = ''; log('taskbar buttons failed: ' + e.message); }
 }
+// ------------------------------------------------------------------ Discord Rich Presence (Settings > Connect)
+const discord = new DiscordPresence({ log });
+let presence = null, presStart = 0;                 // presence: { id, playing, position, at } from the page
+function discordCfg() { return (server && server.settings.get().discord) || {}; }
+function applyDiscord() {
+  const c = discordCfg();
+  discord.configure({ enabled: !!c.enabled, clientId: c.appId });
+  updatePresence();
+}
+async function updatePresence() {
+  const c = discordCfg();
+  if (!c.enabled || !server) return;
+  const st = presence, track = st && st.id ? server.library.get(st.id) : null;
+  if (!track) { discord.set(null); return; }
+  let coverUrl = '';
+  if (c.cover !== false) coverUrl = await server.art.publicUrl(track).catch(() => '');
+  if (st !== presence) return;                       // something newer came in meanwhile
+  // the start time moves by a few ms with every report: keep the old one unless it really changed (a seek), so Discord is not updated for nothing
+  const start = st.at - st.position * 1000;
+  if (Math.abs(start - presStart) > 1500) presStart = start;
+  discord.set(buildActivity({ track, playing: st.playing, position: (st.at - presStart) / 1000, at: st.at }, Object.assign({}, c, { coverUrl })));
+}
+ipcMain.on('presence', (_e, st) => {
+  presence = st && typeof st.id === 'string' ? { id: st.id, playing: !!st.playing, position: Math.max(0, Number(st.position) || 0), at: Date.now() } : null;
+  updatePresence();
+});
+ipcMain.handle('discord-status', () => discord.status());
+app.on('before-quit', () => { try { discord.close(); } catch (_) { /* ignore */ } });
+
 let lastPlayback = { playing: false, hasTrack: false };
 ipcMain.on('playback-state', (_e, st) => { lastPlayback = { playing: !!(st && st.playing), hasTrack: !!(st && st.hasTrack) }; applyThumbar(lastPlayback); });
 ipcMain.on('show-in-folder', (_e, p) => { if (typeof p === 'string') shell.showItemInFolder(p); });

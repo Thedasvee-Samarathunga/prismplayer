@@ -104,12 +104,12 @@ function makeFrame(ver, id, data, flags) {
   return Buffer.concat([h, data]);
 }
 const textFrame = (ver, id, s) => makeFrame(ver, id, encodeText(ver, s));
-function commentFrame(ver, s, lang = 'eng') {
+function commentFrame(ver, s, lang = 'eng', id = 'COMM') {
   const t = encodeText(ver, s), enc = t[0], body = t.subarray(1);
   const termination = enc === 1 || enc === 2 ? Buffer.from([0, 0]) : Buffer.from([0]);
   // [enc][lang][empty short description + terminator][text]; UTF-16 needs the BOM before the (empty) description too
   const emptyDesc = enc === 1 ? Buffer.concat([Buffer.from([0xff, 0xfe]), termination]) : termination;
-  return makeFrame(ver, 'COMM', Buffer.concat([Buffer.from([enc]), Buffer.from(lang.slice(0, 3).padEnd(3, ' '), 'latin1'), emptyDesc, body]));
+  return makeFrame(ver, id, Buffer.concat([Buffer.from([enc]), Buffer.from(lang.slice(0, 3).padEnd(3, ' '), 'latin1'), emptyDesc, body]));
 }
 const numPair = (n, total) => (n ? (total ? `${n}/${total}` : String(n)) : '');
 const parsePair = (s) => { const m = /^\s*(\d+)\s*(?:\/\s*(\d+))?/.exec(s || ''); return m ? [parseInt(m[1], 10), m[2] ? parseInt(m[2], 10) : 0] : [0, 0]; };
@@ -132,6 +132,13 @@ function applyId3Edits(tag, edits) {
     const lang = i >= 0 ? commentParts(frames[i]).lang : 'eng';
     if (i >= 0) frames.splice(i, 1);
     if (text) { const f = commentFrame(ver, text, lang); frames.push({ id: 'COMM', flags: Buffer.alloc(2), data: f.subarray(10) }); }
+  }
+  if (edits.lyrics !== undefined) {                                                   // USLT (unsynchronised lyrics; LRC text with its [mm:ss.xx] stamps is what other players read too)
+    const i = frames.findIndex((f) => f.id === 'USLT');
+    const lang = i >= 0 ? commentParts(frames[i]).lang : 'eng';
+    drop('USLT');
+    const text = String(edits.lyrics);
+    if (text.trim()) { const f = commentFrame(ver, text, lang, 'USLT'); frames.push({ id: 'USLT', flags: Buffer.alloc(2), data: f.subarray(10) }); }
   }
   return frames;
 }
@@ -230,6 +237,7 @@ function applyVorbisEdits(comments, edits) {
   for (const k of Object.keys(simple)) if (edits[k] !== undefined) put(simple[k][0], String(edits[k]).trim(), ...simple[k].slice(1));
   if (edits.year !== undefined) put('DATE', String(edits.year).trim(), 'YEAR');
   if (edits.comment !== undefined) put('COMMENT', String(edits.comment).trim(), 'DESCRIPTION');
+  if (edits.lyrics !== undefined) put('LYRICS', String(edits.lyrics).trim() ? String(edits.lyrics) : '', 'UNSYNCEDLYRICS');
   for (const [k, num, tot, tot2] of [['track', 'TRACKNUMBER', 'TRACKTOTAL', 'TOTALTRACKS'], ['disc', 'DISCNUMBER', 'DISCTOTAL', 'TOTALDISCS']]) {
     if (edits[k] === undefined) continue;
     const [n, total] = edits[k], oldTot = parsePair(vorbisGet(comments, num))[1] || parseInt(vorbisGet(comments, tot, tot2), 10) || 0;
@@ -292,7 +300,7 @@ function parseBoxList(buf) {
   }
   return out;
 }
-const MP4_TEXT = { title: '\xa9nam', artist: '\xa9ART', album: '\xa9alb', albumArtist: 'aART', year: '\xa9day', genre: '\xa9gen', composer: '\xa9wrt', comment: '\xa9cmt' };
+const MP4_TEXT = { title: '\xa9nam', artist: '\xa9ART', album: '\xa9alb', albumArtist: 'aART', year: '\xa9day', genre: '\xa9gen', composer: '\xa9wrt', comment: '\xa9cmt', lyrics: '\xa9lyr' };
 function editIlst(items, edits) {
   let out = items.slice();
   const drop = (...types) => { out = out.filter((b) => !types.includes(b.type)); };
@@ -300,7 +308,7 @@ function editIlst(items, edits) {
   for (const k of Object.keys(MP4_TEXT)) {
     if (edits[k] === undefined) continue;
     drop(MP4_TEXT[k]); if (k === 'genre') drop('gnre');
-    const v = String(edits[k]).trim();
+    const v = k === 'lyrics' ? (String(edits[k]).trim() ? String(edits[k]) : '') : String(edits[k]).trim();
     if (v) add(MP4_TEXT[k], mkBox('data', Buffer.concat([u32(1), u32(0), Buffer.from(v, 'utf8')])));
   }
   if (edits.track !== undefined) { drop('trkn'); const [n, t] = edits.track; if (n) add('trkn', mkBox('data', Buffer.from([0, 0, 0, 0, 0, 0, 0, 0, 0, 0, (n >> 8) & 255, n & 255, ((t || 0) >> 8) & 255, (t || 0) & 255, 0, 0]))); }
@@ -403,11 +411,12 @@ async function audioMd5(file) {
 async function writeFfmpeg(file, edits, before) {
   const ext = EXT(file);
   if ((ext === '.ogg' || ext === '.oga' || ext === '.opus') && before && before.hasCover) throw new UnsupportedTag('Ogg and Opus files with embedded cover art cannot be edited yet (the art would be lost).');
+  if ((ext === '.wav' || ext === '.wave') && before && before.codecName && !/^pcm_|^$/.test(before.codecName)) throw new UnsupportedTag('This WAV file carries DTS or Dolby audio (a surround CD rip): rewriting it would change its header, so it is left alone.');
   const tmp = tmpName(file).replace(/\.tmp$/, ext);
   const args = ['-v', 'error', '-nostdin', '-y', '-i', file, '-map', '0', '-map_metadata', '0', '-c', 'copy'];
   const oggish = ext === '.ogg' || ext === '.oga' || ext === '.opus';       // Ogg keeps its comments on the stream: the stream copy of a tag has to be replaced too
   const put = (k, v) => { args.push('-metadata', `${k}=${v}`); if (oggish) args.push('-metadata:s:a:0', `${k}=${v}`); };
-  for (const [k, key] of [['title', 'title'], ['artist', 'artist'], ['album', 'album'], ['albumArtist', 'album_artist'], ['year', 'date'], ['genre', 'genre'], ['composer', 'composer'], ['comment', 'comment']]) if (edits[k] !== undefined) put(key, String(edits[k]).trim());
+  for (const [k, key] of [['title', 'title'], ['artist', 'artist'], ['album', 'album'], ['albumArtist', 'album_artist'], ['year', 'date'], ['genre', 'genre'], ['composer', 'composer'], ['comment', 'comment'], ['lyrics', 'lyrics']]) if (edits[k] !== undefined) put(key, k === 'lyrics' ? String(edits[k]) : String(edits[k]).trim());
   for (const [k, key] of [['track', 'track'], ['disc', 'disc']]) if (edits[k] !== undefined) put(key, numPair(edits[k][0], edits[k][1] || 0));
   if (ext === '.aif' || ext === '.aiff' || ext === '.aifc') args.push('-write_id3v2', '1', '-id3v2_version', '3');
   if (ext === '.mp3') args.push('-id3v2_version', '3');
@@ -428,6 +437,7 @@ function normalizeChanges(changes, rec) {
     if (c[k] === undefined || c[k] === null) continue;
     e[k] = (k === 'comment' ? String(c[k]).replace(/\r\n?/g, '\n') : String(c[k]).replace(/[\r\n]+/g, ' ')).slice(0, 4000).trim();   // only a comment may have several lines
   }
+  if (c.lyrics !== undefined && c.lyrics !== null) e.lyrics = String(c.lyrics).replace(/\r\n?/g, '\n').slice(0, 256 * 1024);   // several lines, kept as they are
   if (e.year !== undefined && e.year !== '' && !/^\d{4}([-/.]\d{1,2}([-/.]\d{1,2})?)?$/.test(e.year)) { const m = /\d{4}/.exec(e.year); e.year = m ? m[0] : ''; }
   const num = (v) => { const n = parseInt(v, 10); return Number.isFinite(n) && n > 0 ? Math.min(n, 99999) : 0; };
   for (const [k, a, b] of [['track', 'track', 'trackTotal'], ['disc', 'disc', 'discTotal']]) {

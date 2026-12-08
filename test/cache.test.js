@@ -156,10 +156,10 @@ test('server: covers are cached on disk (second server start needs no ffmpeg), p
     const ember = tracks.find((t) => t.title === 'Ember');
     const c1 = Buffer.from(await (await fetch(`${app.url}/api/cover?id=${ember.id}&size=64`)).arrayBuffer());
     assert.deepEqual([c1[0], c1[1]], [0xff, 0xd8]);
-    for (let i = 0; i < 20 && app.covers.stats().files < 1; i++) await sleep(50);
-    assert.ok(app.covers.stats().files >= 1, 'saved to disk');
+    for (let i = 0; i < 20 && app.covers.thumbs.stats().files < 1; i++) await sleep(50);
+    assert.ok(app.covers.thumbs.stats().files >= 1, 'saved to disk');
     const stats = await (await fetch(app.url + '/api/cache/stats')).json();
-    assert.ok(stats.covers.bytes > 0 && stats.heads.enabled === true);
+    assert.ok(stats.covers.thumbs.bytes > 0 && stats.heads.enabled === true);
     // palette
     assert.equal((await (await fetch(`${app.url}/api/palette?id=${ember.id}`)).json()).palette, null, 'nothing saved yet');
     const pal = [{ c: { r: 0.8, g: 0.2, b: 0.1 }, w: 0.7 }, { c: { r: 0.1, g: 0.3, b: 0.9 }, w: 0.3 }];
@@ -180,7 +180,7 @@ test('server: covers are cached on disk (second server start needs no ffmpeg), p
     const w2 = await (await post('/api/warm', { ids: [tracks[5].id], deep: true })).json(); assert.equal(w2.prefetching, 0, 'prefetch can be switched off');
     // clear
     const cleared = await (await post('/api/cache/clear', { what: 'all' })).json();
-    assert.deepEqual([cleared.heads.files, cleared.covers.files, cleared.palettes], [0, 0, 0]);
+    assert.deepEqual([cleared.heads.files, cleared.covers.thumbs.files, cleared.palettes], [0, 0, 0]);
     await post(`/api/palette?id=${ember.id}`, { palette: pal });
     await app.close();
     app = await startServer({ dataDir, port: 0, autoScan: false });

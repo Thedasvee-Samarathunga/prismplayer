@@ -13,17 +13,22 @@ import { ICON } from './icons.js';
 const overlay = () => document.getElementById('overlay');
 
 // ------------------------------------------------------------------------------------ toast
-export function toast(msg, { error = false, ms = 5000 } = {}) {
+export function toast(msg, { error = false, ms = 5000, action = null } = {}) {
   let host = document.querySelector('.toasts');
   if (!host) { host = document.createElement('div'); host.className = 'toasts'; overlay().appendChild(host); }
   const el = document.createElement('div');
-  el.className = 'toast' + (error ? ' err' : '');
-  el.textContent = msg;
-  host.appendChild(el);
+  el.className = 'toast' + (error ? ' err' : '') + (action ? ' has-action' : '');
+  const text = document.createElement('span'); text.textContent = msg; el.appendChild(text);
   let done = false;
   const close = () => { if (done) return; done = true; el.style.transition = 'opacity .3s'; el.style.opacity = '0'; setTimeout(() => el.remove(), 320); };
+  if (action) {                                                     // one button in the toast (e.g. "Stop")
+    const b = document.createElement('button'); b.type = 'button'; b.className = 'toast-btn'; b.textContent = action.label;
+    b.addEventListener('click', () => { try { action.onClick(); } finally { if (action.close !== false) close(); } });
+    el.appendChild(b);
+  }
+  host.appendChild(el);
   setTimeout(close, ms);
-  return { close, el };
+  return { close, el, set: (m) => { text.textContent = m; } };
 }
 
 // ------------------------------------------------------------------------------------ modal
@@ -182,7 +187,7 @@ export function settingsDialog({ onFoldersChanged, tab: startTab } = {}) {
   tabsHost.className = 'tabs-inline';
   const pane = document.createElement('div');
   wrap.append(tabsHost, pane);
-  const TABS = ['Library', 'Output', 'Playback', 'Appearance', 'Hotkeys', 'Lyrics', 'Album art', 'Cache', 'Scrobbling', 'Backup'];
+  const TABS = ['Library', 'Output', 'Playback', 'Appearance', 'Hotkeys', 'Lyrics', 'Album art', 'Cache', 'Scrobbling', 'Connect', 'Backup'];
   let tab = TABS.includes(startTab) ? startTab : 'Library', pollTimer = 0;
   const onCloseHooks = [];
 
@@ -214,6 +219,7 @@ export function settingsDialog({ onFoldersChanged, tab: startTab } = {}) {
     if (tab === 'Cache') return cachePane();
     if (tab === 'Scrobbling') return scrobblePane();
     if (tab === 'Backup') return backupPane();
+    if (tab === 'Connect') return connectPane();
     return playbackPane();
   }
 
@@ -225,6 +231,8 @@ export function settingsDialog({ onFoldersChanged, tab: startTab } = {}) {
       <div class="folder-list"></div>
       <div style="display:flex;gap:10px;margin-top:10px"><button class="btn primary" id="add-folder" type="button">Add folder…</button><button class="btn" id="rescan" type="button">Rescan now</button></div>
       <label class="check" style="margin-top:14px"><input type="checkbox" id="watch"> Watch these folders and update the library automatically</label>
+      <div class="field" style="margin-top:10px"><label for="st-src">Play counts (info panel and playlist columns)</label><select id="st-src"><option value="auto">Last.fm when connected, else this PC</option><option value="lastfm">Last.fm</option><option value="local">This PC only</option><option value="both">Last.fm + plays on this PC it does not have yet</option></select></div>
+      <div class="field" style="margin-top:10px"><label for="sacd-area">SACD disc images (.iso)</label><select id="sacd-area"><option value="stereo">Stereo tracks (multichannel only when a disc has no stereo area)</option><option value="multichannel">Multichannel tracks (mixed down to stereo)</option><option value="both">Both (the multichannel ones are marked)</option></select></div>
       <div class="status-pill" id="lib-status"><i></i><span></span></div>
       <p class="note">Supported: MP3, FLAC, AAC/M4A, ALAC, WAV, AIFF, OGG, Opus, DSF/DFF (DSD), WavPack, APE, WMA, TTA, Musepack and more.</p>`;
     const fl = pane.querySelector('.folder-list');
@@ -248,6 +256,10 @@ export function settingsDialog({ onFoldersChanged, tab: startTab } = {}) {
     pane.querySelector('#rescan').addEventListener('click', () => { if (onFoldersChanged) onFoldersChanged(); });
     const watch = pane.querySelector('#watch'); watch.checked = S.settings.watchFolders !== false;
     watch.addEventListener('change', () => saveSettings({ watchFolders: watch.checked }));
+    const ss = pane.querySelector('#st-src'); ss.value = ['lastfm', 'local', 'both'].includes((S.settings.stats || {}).source) ? S.settings.stats.source : 'auto';
+    ss.addEventListener('change', () => saveSettings({ stats: { source: ss.value } }));
+    const sa = pane.querySelector('#sacd-area'); sa.value = ['multichannel', 'both'].includes((S.settings.sacd || {}).area) ? S.settings.sacd.area : 'stereo';
+    sa.addEventListener('change', () => { saveSettings({ sacd: { area: sa.value } }).then(() => toast('Rescanning the SACD images…', { ms: 2200 })); });
     const upd = async () => {
       try {
         const s = await api.libraryStatus();
@@ -291,6 +303,11 @@ export function settingsDialog({ onFoldersChanged, tab: startTab } = {}) {
         <div class="field" id="f-bits"><label for="o-bits">Bit depth (exclusive)</label><select id="o-bits"><option value="0">Automatic (best the device accepts)</option><option value="16">16-bit</option><option value="24">24-bit</option><option value="32">32-bit</option></select></div>
         <div class="field" id="f-buf"><label for="o-buf">Buffer size in ms (exclusive; 0 = device default)</label><input id="o-buf" type="text" inputmode="numeric"></div>
       </div>
+      <div class="field" style="margin-top:14px"><span class="lab">DSD (DSF, DFF)</span></div>
+      <div class="field"><label for="o-dsd">Send DSD</label><select id="o-dsd"><option value="pcm">Converted to PCM (works with every device)</option><option value="dop">As DSD over PCM (DoP), for DACs that play DSD (WASAPI exclusive)</option></select></div>
+      <p class="note" id="o-dop-note">With DoP the DSD bits go to the DAC unchanged: Prism's volume, equaliser and ReplayGain do not apply (use the DAC's volume), and tracks do not crossfade. DST-compressed and multichannel files, and DACs that do not take the DoP rate (DSD64 = 176.4 kHz), are converted to PCM.</p>
+      <div class="field" id="f-dsdrate"><label for="o-dsdrate">PCM rate for DSD (WASAPI)</label><select id="o-dsdrate"><option value="0">Automatic (176.4 kHz)</option><option value="88200">88.2 kHz</option><option value="176400">176.4 kHz</option><option value="352800">352.8 kHz</option></select></div>
+      <div class="field"><label for="o-dsdlp">Low-pass filter for DSD</label><select id="o-dsdlp"><option value="0">None (only the converter's own filter)</option><option value="50000">50 kHz</option><option value="30000">30 kHz (removes most of DSD's ultrasonic noise)</option></select></div>
       <div id="o-info" class="note"></div>
       <p class="note"><b>Gapless playback</b> is always on: tracks are joined into one continuous stream. With rate switching on, a track of a different sample rate needs the device to be reopened, which is the only case with a short pause.<br>ASIO is not supported. WASAPI exclusive gives the same direct, bit-perfect path to almost every USB DAC and sound card.</p>`;
     const q = (s) => pane.querySelector(s);
@@ -298,15 +315,20 @@ export function settingsDialog({ onFoldersChanged, tab: startTab } = {}) {
     const dev = q('#o-dev'); dev.innerHTML = '<option value="">Windows default device</option>' + native.devices.map((d) => `<option value="${escapeHtml(d.id)}">${escapeHtml(d.name)}${d.default ? ' (default)' : ''}</option>`).join('');
     q('#o-mode').value = o.mode || 'web'; web.value = o.webDeviceId || ''; dev.value = o.deviceId || '';
     q('#o-match').checked = o.matchRate !== false; q('#o-bits').value = String(o.bits || 0); q('#o-buf').value = String(o.bufferMs || 0);
+    const dsd = Object.assign({ mode: 'pcm', pcmRate: 0, lowpass: 0 }, o.dsd || {});
+    q('#o-dsd').value = dsd.mode === 'dop' ? 'dop' : 'pcm'; q('#o-dsdrate').value = String([88200, 176400, 352800].includes(Number(dsd.pcmRate)) ? dsd.pcmRate : 0); q('#o-dsdlp').value = String([50000, 30000].includes(Number(dsd.lowpass)) ? dsd.lowpass : 0);
     const vis = () => {
       const m = q('#o-mode').value, nat = m !== 'web';
       q('#f-web').hidden = nat; q('#f-dev').hidden = !nat; q('#f-native').hidden = !nat; q('#f-bits').hidden = m !== 'exclusive'; q('#f-buf').hidden = m !== 'exclusive';
+      q('#o-dsd').querySelector('[value="dop"]').disabled = m !== 'exclusive'; if (m !== 'exclusive' && q('#o-dsd').value === 'dop') q('#o-dsd').value = 'pcm';
+      q('#o-dop-note').hidden = q('#o-dsd').value !== 'dop'; q('#f-dsdrate').hidden = !nat;
     };
     const save = () => {
       vis();
-      saveSettings({ output: { mode: q('#o-mode').value, webDeviceId: web.value, deviceId: dev.value, matchRate: q('#o-match').checked, bits: Number(q('#o-bits').value) || 0, bufferMs: Math.max(0, Math.min(200, parseInt(q('#o-buf').value, 10) || 0)) } });
+      saveSettings({ output: { mode: q('#o-mode').value, webDeviceId: web.value, deviceId: dev.value, matchRate: q('#o-match').checked, bits: Number(q('#o-bits').value) || 0, bufferMs: Math.max(0, Math.min(200, parseInt(q('#o-buf').value, 10) || 0)),
+        dsd: { mode: q('#o-dsd').value, pcmRate: Number(q('#o-dsdrate').value) || 0, lowpass: Number(q('#o-dsdlp').value) || 0 } } });
     };
-    ['#o-mode', '#o-web', '#o-dev', '#o-match', '#o-bits'].forEach((id) => q(id).addEventListener('change', save));
+    ['#o-mode', '#o-web', '#o-dev', '#o-match', '#o-bits', '#o-dsd', '#o-dsdrate', '#o-dsdlp'].forEach((id) => q(id).addEventListener('change', save));
     q('#o-buf').addEventListener('change', save);
     vis();
     const info = () => { const el = q('#o-info'); if (el) el.textContent = engine.info().label ? 'Now: ' + engine.info().label : ''; };
@@ -338,6 +360,8 @@ export function settingsDialog({ onFoldersChanged, tab: startTab } = {}) {
       <div class="field"><label for="ap-blur-amt">Blur strength</label><select id="ap-blur-amt"><option value="0">Soft: the cover is still recognisable</option><option value="1">Medium</option><option value="2">Strong: only colours and light</option></select></div>
       <p class="note" id="ap-blur-note">With this on, the Flat and Pastel looks get see-through panels over a high quality blurred copy of the album cover. The fullscreen lyrics show the same picture, with the same strength. It is made once per album and kept, so it costs the graphics card nothing while music plays. Black and white ignores it.</p>
       <div class="field" style="margin-top:20px"><span class="lab">Shape and layout</span></div>
+      <label class="check"><input type="checkbox" id="ap-autolight"> Light look for bright covers (Flat becomes Pastel, Frosted glass becomes Frosted pastel)</label>
+      <div class="field"><label for="ap-fade">When the song changes, the colours change</label><select id="ap-fade"><option value="0">At once</option><option value="0.3">Quickly (0.3 s)</option><option value="0.6">Smoothly (0.6 s)</option><option value="1.2">Slowly (1.2 s)</option><option value="2">Very slowly (2 s)</option></select></div>
       <label class="check"><input type="checkbox" id="ap-square"> Square corners (no rounded borders on any element)</label>
       <label class="check"><input type="checkbox" id="ap-sidefull"> Show a visualiser under the Now playing panel</label>
       <p class="note">Switch the second one off and the Now playing panel stretches the whole height of the window; the visualisers then sit under the library and the queue only.</p>
@@ -358,6 +382,8 @@ export function settingsDialog({ onFoldersChanged, tab: startTab } = {}) {
       q('#ap-blur').checked = st.blur === 'cover'; q('#ap-blur').disabled = st.colors === 'mono';
       q('#ap-blur-amt').value = String(st.blurAmount); q('#ap-blur-amt').disabled = st.colors === 'mono';
       q('#ap-square').checked = !!st.square;
+      q('#ap-autolight').checked = !!(S.settings.appearance && S.settings.appearance.autoLight); q('#ap-autolight').disabled = st.colors === 'mono';
+      q('#ap-fade').value = String([0, 0.3, 0.6, 1.2, 2].includes(st.fade) ? st.fade : 0.6);
       q('#ap-sidefull').checked = !S.layout.sideFull; q('#ap-sidefull').disabled = !!S.layout.hideViz;
       q('#ap-vcount').value = String(S.layout.viz.length); q('#ap-vtop').checked = !!S.layout.vizTop; q('#ap-perf').value = st.perf;
     };
@@ -370,6 +396,8 @@ export function settingsDialog({ onFoldersChanged, tab: startTab } = {}) {
     q('#ap-blur').addEventListener('change', async (e) => { await saveSettings({ appearance: { blur: e.target.checked ? 'cover' : 'off' } }); paint(); });
     q('#ap-blur-amt').addEventListener('change', async (e) => { await saveSettings({ appearance: { blurAmount: Number(e.target.value) } }); paint(); });
     q('#ap-square').addEventListener('change', async (e) => { await saveSettings({ appearance: { square: e.target.checked } }); paint(); });
+    q('#ap-autolight').addEventListener('change', async (e) => { await saveSettings({ appearance: { autoLight: e.target.checked } }); paint(); });
+    q('#ap-fade').addEventListener('change', async (e) => { await saveSettings({ appearance: { fade: Number(e.target.value) } }); paint(); });
     q('#ap-vcount').addEventListener('change', (e) => { vizApi.setCount(Number(e.target.value)); paint(); });
     q('#ap-vtop').addEventListener('change', (e) => { vizApi.setTop(e.target.checked); paint(); });
     q('#ap-vreset').addEventListener('click', () => vizApi.resetSizes());
@@ -503,6 +531,82 @@ export function settingsDialog({ onFoldersChanged, tab: startTab } = {}) {
     onCloseHooks.push(stopCapture);
   }
 
+  // ---- connect: Discord Rich Presence and the phone remote
+  function connectPane() {
+    const d = Object.assign({ enabled: false, appId: '', showPaused: false, time: 'elapsed', details: '{title}', state: 'by {artist}', cover: true }, S.settings.discord || {});
+    const desktop = !!(window.prismHost && window.prismHost.setPresence);
+    pane.innerHTML = `
+      <div class="field"><span class="lab">Discord</span></div>
+      <p class="note">Show the song you are listening to on your Discord profile (“Listening to …”). The Discord app has to run on this PC.${desktop ? '' : ' <b>This works in the Prism desktop app only.</b>'}</p>
+      <label class="check"><input type="checkbox" id="dc-on"> Show what I am listening to on Discord</label>
+      <div class="field"><label for="dc-id">Discord application ID</label><input id="dc-id" type="text" inputmode="numeric" spellcheck="false" autocomplete="off" placeholder="e.g. 1234567890123456789"></div>
+      <p class="note">Discord shows the <b>name of an application</b> (“Listening to <i>name</i>”). Make one for free: <b>discord.com/developers/applications</b> › New Application › name it (e.g. <i>Prism</i>) › copy its <b>Application ID</b> here.</p>
+      <div class="field"><label for="dc-l1">First line</label><input id="dc-l1" type="text" spellcheck="false"></div>
+      <div class="field"><label for="dc-l2">Second line</label><input id="dc-l2" type="text" spellcheck="false"></div>
+      <p class="note">Use <b>{title}</b>, <b>{artist}</b>, <b>{album}</b>, <b>{year}</b>, <b>{albumArtist}</b>, <b>{genre}</b>.</p>
+      <div class="field"><label for="dc-time">Time</label><select id="dc-time"><option value="elapsed">Elapsed and length (progress bar)</option><option value="remaining">Time left</option><option value="off">No time</option></select></div>
+      <label class="check"><input type="checkbox" id="dc-cover"> Show the album cover (looked up on iTunes by artist + album; Discord can only show pictures from the web)</label>
+      <label class="check"><input type="checkbox" id="dc-paused"> Keep showing it while paused</label>
+      <p class="note" id="dc-st"></p>
+      <div class="field" style="margin-top:22px"><span class="lab">Phone remote</span></div>
+      <p class="note">Control Prism from a phone or tablet on the same Wi-Fi: open the address below in its browser. Nothing is reachable from the internet, only from your home network, and only with the password.</p>
+      <div class="field"><label for="rm-pw">Remote password</label><div style="display:flex;gap:8px"><input id="rm-pw" type="password" autocomplete="new-password" spellcheck="false" placeholder="at least 6 characters" style="flex:1"><button class="btn" id="rm-setpw" type="button">Set password</button></div></div>
+      <label class="check"><input type="checkbox" id="rm-on"> Turn on the phone remote</label>
+      <div class="field"><label for="rm-port">Port</label><input id="rm-port" type="number" min="1024" max="65535" step="1" style="width:120px"></div>
+      <label class="check"><input type="checkbox" id="rm-ctl"> The phone may control playback (off: it can only see what is playing)</label>
+      <div id="rm-info" class="note" style="margin-top:8px"></div>
+      <div style="display:flex;gap:8px;margin-top:6px"><button class="btn" id="rm-out" type="button">Disconnect all phones</button></div>
+      <p class="note">The first time, Windows asks whether Prism may use the network: allow <b>private networks</b>. The connection on your Wi-Fi is not encrypted (plain http), so use it at home, not on public Wi-Fi.</p>`;
+    const q_ = (id) => pane.querySelector(id);
+    const on_ = q_('#dc-on'); on_.checked = !!d.enabled;
+    const id_ = q_('#dc-id'); id_.value = d.appId || '';
+    const l1 = q_('#dc-l1'); l1.value = d.details; const l2 = q_('#dc-l2'); l2.value = d.state;
+    const tm = q_('#dc-time'); tm.value = ['remaining', 'off'].includes(d.time) ? d.time : 'elapsed';
+    const cv = q_('#dc-cover'); cv.checked = d.cover !== false; const pa = q_('#dc-paused'); pa.checked = !!d.showPaused;
+    const dsave = (patch) => saveSettings({ discord: patch }).then(dstat);
+    on_.addEventListener('change', () => { if (on_.checked && !/^\d{15,22}$/.test(id_.value.trim())) { q_('#dc-st').textContent = 'Paste the Application ID first (a long number).'; on_.checked = false; return; } dsave({ enabled: on_.checked }); });
+    id_.addEventListener('change', () => { const v = id_.value.replace(/\D/g, ''); id_.value = v; dsave({ appId: v }); });
+    l1.addEventListener('change', () => dsave({ details: l1.value.trim() || '{title}' }));
+    l2.addEventListener('change', () => dsave({ state: l2.value.trim() }));
+    tm.addEventListener('change', () => dsave({ time: tm.value }));
+    cv.addEventListener('change', () => dsave({ cover: cv.checked }));
+    pa.addEventListener('change', () => dsave({ showPaused: pa.checked }));
+    async function dstat() {
+      const el = q_('#dc-st'); if (!el) return;
+      if (!desktop) { el.textContent = ''; return; }
+      await new Promise((r) => setTimeout(r, 600));
+      try { const st = await window.prismHost.discordStatus(); el.textContent = !st.enabled ? '' : st.connected ? `Connected to Discord${st.user ? ' as ' + st.user : ''}.` : 'Waiting for the Discord app (is it running on this PC?)…'; } catch (_) { el.textContent = ''; }
+    }
+    dstat();
+    // remote
+    const r = Object.assign({ enabled: false, port: 17614, passHash: '', control: true }, S.settings.remote || {});
+    const ron = q_('#rm-on'), port = q_('#rm-port'), ctl = q_('#rm-ctl'), pw = q_('#rm-pw'), info = q_('#rm-info');
+    ron.checked = !!r.enabled; port.value = r.port || 17614; ctl.checked = r.control !== false;
+    async function paintInfo() {
+      let i; try { i = await api.get('/api/remote/info'); } catch (e) { info.textContent = e.message; return; }
+      if (!document.body.contains(info)) return;
+      ron.disabled = !i.hasPassword;
+      if (!i.hasPassword) { info.innerHTML = 'Set a password first.'; return; }
+      if (!i.enabled) { info.innerHTML = 'The phone remote is off.'; return; }
+      if (i.error) { info.innerHTML = `<b>Could not start:</b> ${escapeHtml(i.error)}`; return; }
+      const urls = i.addresses.map((a) => `<b style="user-select:text">${escapeHtml(a.url)}</b>`).join('<br>');
+      info.innerHTML = i.running ? `On your phone (same Wi-Fi) open:<br>${urls || 'No network connection found.'}<br>${i.devices} phone${i.devices === 1 ? '' : 's'} connected so far.` : 'Starting…';
+    }
+    q_('#rm-setpw').addEventListener('click', async () => {
+      const v = pw.value;
+      if (v.length < 6) { info.textContent = 'Use at least 6 characters.'; pw.focus(); return; }
+      try { await api.post('/api/remote/password', { password: v }); pw.value = ''; await refreshSettings(); toast('Remote password set. Phones that were connected have to type it again.', { ms: 3200 }); paintInfo(); }
+      catch (e) { info.textContent = e.message; }
+    });
+    const rsave = async (patch) => { await saveSettings({ remote: patch }); setTimeout(paintInfo, 300); };
+    ron.addEventListener('change', () => rsave({ enabled: ron.checked }));
+    port.addEventListener('change', () => { const n = Math.round(Number(port.value)); if (!(n >= 1024 && n <= 65535)) { port.value = r.port; return; } rsave({ port: n }); });
+    ctl.addEventListener('change', () => rsave({ control: ctl.checked }));
+    q_('#rm-out').addEventListener('click', async () => { await api.post('/api/remote/logout-all', {}); toast('Every phone has to type the password again.', { ms: 2400 }); paintInfo(); });
+    paintInfo();
+  }
+  async function refreshSettings() { S.settings = await api.get('/api/settings'); emit('settings', S.settings); }
+
   // ---- backup: all settings (and the window layout) to a file and back
   const numIn = (v, a, b) => (typeof v === 'number' && Number.isFinite(v) ? Math.min(b, Math.max(a, v)) : null);
   const numArr = (v, n) => (Array.isArray(v) && v.length === n && v.every((x) => typeof x === 'number' && Number.isFinite(x) && x > 0 && x < 1e5) ? v.slice() : null);
@@ -514,6 +618,8 @@ export function settingsDialog({ onFoldersChanged, tab: startTab } = {}) {
     const l = ui.layout && typeof ui.layout === 'object' ? ui.layout : {}, out = {};
     for (const k of ['left', 'right']) { const n = numIn(l[k], 160, 900); if (n != null) out[k] = n; }
     for (const k of ['hideLib', 'hideSide', 'hideViz', 'sideFull', 'lyrics', 'vizTop']) if (typeof l[k] === 'boolean') out[k] = l[k];
+    if (Array.isArray(l.plCols)) out.plCols = l.plCols;                    // playlist columns (normalised by the playlist when it reads them)
+    if (l.milkdrop && typeof l.milkdrop === 'object') out.milkdrop = { cycle: Number(l.milkdrop.cycle) || 0, preset: String(l.milkdrop.preset || '').slice(0, 300) };
     if (Array.isArray(l.viz)) {
       const viz = l.viz.filter((id) => VIZ_IDS.includes(id)).slice(0, 6);
       if (viz.length) { out.viz = viz; out.vizW = numArr(l.vizW, viz.length) || undefined; out.vizH = numArr(l.vizH, viz.length) || undefined; if (!out.vizW) delete out.vizW; if (!out.vizH) delete out.vizH; }
@@ -532,6 +638,9 @@ export function settingsDialog({ onFoldersChanged, tab: startTab } = {}) {
       <div class="field" style="margin-top:14px;display:flex;gap:10px;flex-wrap:wrap"><button class="btn primary" id="bk-export" type="button">Export settings…</button><button class="btn" id="bk-import" type="button">Import settings…</button></div>
       <input type="file" id="bk-file" accept=".json,application/json" hidden>
       <p class="note" id="bk-msg" role="status"></p>
+      <div class="field" style="margin-top:14px"><span class="lab">Play history</span></div>
+      <p class="note">Every song played on this PC is written down with the time (also without Last.fm). Export it as a spreadsheet (CSV).</p>
+      <div class="field"><a class="btn" id="bk-hist" href="/api/stats/history?format=csv" download="prism-play-history.csv">Export play history…</a></div>
       <p class="note">The file includes your <b>Last.fm and ListenBrainz logins</b>, so keep it private. Importing replaces the settings you have now and restarts the window; your library, playlists and play counts are not part of it. Music folder paths are restored as they are, so on another PC they may need changing under Library.</p>`;
     const msg = pane.querySelector('#bk-msg'), file = pane.querySelector('#bk-file');
     pane.querySelector('#bk-export').addEventListener('click', async () => {
@@ -562,21 +671,41 @@ export function settingsDialog({ onFoldersChanged, tab: startTab } = {}) {
     pane.innerHTML = `
       <p class="note">Lyrics are shown on the cover (the <b>Lyrics</b> button, key <b>L</b>) and in fullscreen (key <b>F</b>). Prism looks for them in this order:</p>
       <ol class="note" style="margin:6px 0 6px 18px;padding:0;line-height:1.7">
-        <li>a <b>.lrc</b> file next to the song with the same name (synced)</li>
-        <li>lyrics stored in the song's tags (synced if they carry timestamps)</li>
-        <li><b>LRCLIB</b>, a free open lyrics library (synced when it has them)</li>
-        <li><b>NetEase Cloud Music</b>, tried when LRCLIB has no synced lyrics (good for Asian songs and many others)</li>
+        <li>a <b>.lrc</b> file next to the song with the same name (synced), then the song's tags</li>
+        <li>online, if switched on below: <b>LRCLIB</b>, then each site you tick, until synced lyrics are found (<b>Genius</b> has plain lyrics only and is asked last)</li>
         <li>an <b>OpenLyrics</b> <b>.xml</b> or a <b>.txt</b> file next to the song (not synced)</li>
       </ol>
-      <p class="note">Lyrics you add yourself (<b>right-click the album art</b> > Add synced lyrics) are kept in Prism's data folder and always win.</p>
-      <label class="check" style="margin-top:12px"><input type="checkbox" id="ly-online"> Look up missing or unsynced lyrics on LRCLIB</label>
-      <label class="check" style="margin-top:6px"><input type="checkbox" id="ly-netease"> Also look on NetEase Cloud Music</label>
-      <p class="note">This sends the song's <b>artist, title, album and length</b> to lrclib.net (and, with NetEase on, the <b>title and artist</b> to music.163.com), only while a lyrics view is open and only once per song (answers are remembered, including "not found"). Turn it off to keep everything on this PC.</p>
-      <p class="note">Synced lyrics highlight the current line and scroll with the music; click a line to jump there. Your music files are never changed.</p>`;
-    const cb = pane.querySelector('#ly-online'); cb.checked = l.online !== false;
-    cb.addEventListener('change', () => saveSettings({ lyrics: { online: cb.checked } }));
-    const ne = pane.querySelector('#ly-netease'); ne.checked = l.netease !== false;
-    ne.addEventListener('change', () => saveSettings({ lyrics: { netease: ne.checked } }));
+      <p class="note">Right-click the album art for one song's options: add or <b>sync</b> lyrics yourself, fix the <b>timing</b>, <b>save</b> them as an .lrc file or into the tags, mark the song as an <b>instrumental</b>, or never look it up online.
+        To look up many songs at once, select them in the playlist or library › right-click › <b>Search for lyrics</b>.</p>
+      <div class="field" style="margin-top:12px"><span class="lab">Online</span></div>
+      <label class="check"><input type="checkbox" id="ly-online"> Look up missing or unsynced lyrics online (LRCLIB first)</label>
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:2px 14px;margin:4px 0 0 24px">
+        <label class="check"><input type="checkbox" id="ly-netease"> NetEase Cloud Music</label>
+        <label class="check"><input type="checkbox" id="ly-qq"> QQ Music</label>
+        <label class="check"><input type="checkbox" id="ly-genius"> Genius (plain lyrics)</label>
+        <label class="check"><input type="checkbox" id="ly-mxm"> Musixmatch</label>
+      </div>
+      <div class="field" id="ly-mxm-row" style="margin-left:24px"><label for="ly-mxm-tok">Musixmatch token (optional)</label><input id="ly-mxm-tok" type="password" spellcheck="false" autocomplete="off" placeholder="leave empty: Prism asks Musixmatch for one"></div>
+      <div class="field"><label for="ly-skip">Never search online for these genres</label><input id="ly-skip" type="text" spellcheck="false" placeholder="e.g. Classical, Audiobook, Podcast"></div>
+      <label class="check"><input type="checkbox" id="ly-clean"> Tidy lyrics from the internet (HTML characters, double spaces, empty lines)</label>
+      <div class="field"><label for="ly-save">Keep lyrics found online</label><select id="ly-save"><option value="off">Only in Prism's cache</option><option value="lrc">Also as an .lrc file next to the song</option><option value="tag">Also in the song's tags</option></select></div>
+      <p class="note">An existing .lrc file is never replaced by this. Writing tags changes the music file (only its lyrics); cue sheet songs are skipped.</p>
+      <p class="note">Looking lyrics up sends the song's <b>artist, title, album and length</b> to lrclib.net, and the <b>title and artist</b> to each other site you tick, only while a lyrics view is open (or for a search you start) and only once per song (answers are remembered, including "not found").</p>
+      <div class="field" style="margin-top:12px"><span class="lab">Look</span></div>
+      <div class="field"><label for="ly-past">Lines already sung</label><select id="ly-past"><option value="dim">Dim, like the lines to come</option><option value="faint">Fainter</option><option value="bright">Stay lit (karaoke style)</option></select></div>
+      <label class="check"><input type="checkbox" id="ly-fade"> Fade between lines</label>`;
+    const q_ = (id) => pane.querySelector(id);
+    const cb = (id, key, def = true, inv = false) => { const el = q_(id); el.checked = inv ? l[key] === true : (def ? l[key] !== false : l[key] === true); el.addEventListener('change', () => { saveSettings({ lyrics: { [key]: el.checked } }); upd(); }); return el; };
+    const online = cb('#ly-online', 'online'); cb('#ly-netease', 'netease'); cb('#ly-qq', 'qq'); cb('#ly-genius', 'genius'); const mx = cb('#ly-mxm', 'musixmatch', false); cb('#ly-clean', 'clean'); cb('#ly-fade', 'fade');
+    const tok = q_('#ly-mxm-tok'); tok.value = l.mxmToken || ''; tok.addEventListener('change', () => saveSettings({ lyrics: { mxmToken: tok.value.trim() } }));
+    const skip = q_('#ly-skip'); skip.value = l.skipGenres || ''; skip.addEventListener('change', () => saveSettings({ lyrics: { skipGenres: skip.value.trim() } }));
+    const sv = q_('#ly-save'); sv.value = ['lrc', 'tag'].includes(l.autoSave) ? l.autoSave : 'off'; sv.addEventListener('change', () => saveSettings({ lyrics: { autoSave: sv.value } }));
+    const past = q_('#ly-past'); past.value = ['faint', 'bright'].includes(l.past) ? l.past : 'dim'; past.addEventListener('change', () => saveSettings({ lyrics: { past: past.value } }));
+    function upd() {
+      pane.querySelectorAll('#ly-netease, #ly-qq, #ly-genius, #ly-mxm, #ly-mxm-tok, #ly-skip').forEach((x) => { x.disabled = !online.checked; });
+      q_('#ly-mxm-row').hidden = !mx.checked;
+    }
+    upd();
   }
 
   // ---- scrobbling
@@ -671,8 +800,12 @@ export function settingsDialog({ onFoldersChanged, tab: startTab } = {}) {
       <p class="note">Boosting quiet tracks is allowed whenever the track's peak is known, so it can never clip. Without peak information a boost is never applied. Changes apply to the next track, or immediately if you press play again.</p>
       <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap"><button class="btn" id="rg-scan" type="button">Scan tracks without ReplayGain</button><span class="note" id="rg-status" style="margin:0"></span></div>
       <p class="note">Scanning measures the loudness with ffmpeg and stores it in Prism's library. Your files are never modified.</p>
+      <div class="field" style="margin-top:16px"><label for="dmx">Surround to stereo (5.1 DTS, multichannel SACD, ...)</label>
+        <select id="dmx"><option value="standard">Standard mix (centre and surrounds -3 dB, no LFE, never clips)</option><option value="lfe">Standard mix with the LFE (bass) channel</option><option value="dplii">Dolby Pro Logic II (for a surround receiver that decodes it)</option></select></div>
+      <p class="note">DTS hidden in a .wav file (a DTS-CD rip) is recognised and decoded, not played as noise. Changes apply from the next track.</p>
 `;
     const q = (x) => pane.querySelector(x);
+    { const d = q('#dmx'); d.value = ['lfe', 'dplii'].includes(S.settings.downmix) ? S.settings.downmix : 'standard'; d.addEventListener('change', () => saveSettings({ downmix: d.value })); }
     q('#rg').value = S.settings.replayGain || 'off';
     q('#rg-pre').value = String(rg.preamp || 0); q('#rg-fb').value = String(rg.fallback || 0); q('#rg-clip').checked = rg.preventClipping !== false;
     const num = (el) => { const v = parseFloat(String(el.value).replace(',', '.')); return isFinite(v) ? Math.max(-30, Math.min(30, v)) : 0; };

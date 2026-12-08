@@ -11,6 +11,24 @@ export const lfReady = () => !!(S.lf && S.lf.ready);
 /** [plays, firstPlayedSeconds, lastPlayedSeconds] for a library track id, [0, 0, 0] when Last.fm has never seen it, null when Last.fm data is not available. */
 export function lfFor(id) { return lfReady() ? (S.lf.stats[id] || [0, 0, 0]) : null; }
 
+/**
+ * The play statistics to show for a song, by Settings > Library > Play counts: { plays, first, last (ms, 0 = never), src: 'Last.fm' | 'this PC' | 'Last.fm + this PC' }.
+ * auto = Last.fm when its history is ready, else this PC; both = Last.fm plus the plays here that Last.fm does not have yet (newer than its newest scrobble).
+ */
+export function playStats(id) {
+  const src = (S.settings && S.settings.stats && S.settings.stats.source) || 'auto';
+  const loc = S.stats[id] || { plays: 0, first: 0, last: 0 };
+  const lf = lfFor(id);
+  if (src === 'local' || !lf) return { plays: loc.plays || 0, first: loc.first || 0, last: loc.last || 0, src: 'this PC' };
+  const out = { plays: lf[0], first: lf[1] * 1000, last: lf[2] * 1000, src: 'Last.fm' };
+  if (src === 'both') {
+    const extra = (S.lf.pending && S.lf.pending[id]) || 0;
+    if (extra) { out.plays += extra; out.last = Math.max(out.last, loc.last || 0); if (!out.first) out.first = loc.first || 0; }
+    out.src = 'Last.fm + this PC';
+  }
+  return out;
+}
+
 export async function refreshLfStats() {
   try { S.lf = await api.get('/api/recap/trackstats'); } catch (_) { /* keep what we have */ }
   emit('lfstats');

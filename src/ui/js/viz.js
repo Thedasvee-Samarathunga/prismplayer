@@ -7,6 +7,7 @@ import { S, on, emit, persist } from './state.js';
 import { mix, toHex } from './color.js';
 import { openMenu } from './menus.js';
 import { VIZ, vizById, bandLevels, sanitizeViz } from './vizlib.js';
+import { MD, MD_CYCLES } from './milkdrop.js';
 import { MAX_VIZ, MIN_VIZ, normalizeLayout, gridColumns, panelColumn, splitColumn, resizePair, resizeHeight, resizeRow, addPanel, removePanel, setCount, resetSizes, nextUnused } from './vizlayout.js';
 
 // Quality levels (Settings > Appearance > Visualiser quality). The glow behind bars and lines is a Gaussian blur drawn for EVERY bar, every frame: it is by
@@ -101,7 +102,10 @@ export function initViz() {
   // ------------------------------------------------------------------ building the panels
   function setPanel(i, id, doSave = true) {
     const p = panels[i], def = vizById(id); if (!p || !def) return;
+    if (p.inst && p.inst.unmount) p.inst.unmount();
+    if (document.fullscreenElement === p.el && !def.gl) document.exitFullscreen().catch(() => {});
     p.id = id; p.inst = def.create(); p.fresh = true;
+    if (p.inst.mount) p.inst.mount(p.el);
     p.c.clearRect(0, 0, p.canvas.width, p.canvas.height);
     p.el.dataset.viz = id; p.el.setAttribute('aria-label', `Visualiser ${i + 1}: ${def.label}. Right-click for options.`);
     p.el.title = `${def.label} (right-click for options)`;
@@ -111,6 +115,7 @@ export function initViz() {
   }
 
   function build() {
+    for (const p of panels) if (p.inst && p.inst.unmount) p.inst.unmount();
     host.innerHTML = '';
     panels = S.layout.viz.map((id, i) => {
       const el = document.createElement('div');
@@ -181,6 +186,19 @@ export function initViz() {
     const items = [{ label: 'Show in this panel', disabled: true }, { sep: true }];
     VIZ.forEach((v) => items.push({ label: v.label, radio: v.id === p.id, action: () => setPanel(i, v.id) }));
     items.push({ sep: true });
+    if (p.inst && p.inst.gl) {                                           // Milkdrop: presets, automatic change, fullscreen
+      const md = S.layout.milkdrop;
+      items.push({ label: 'Milkdrop preset', submenu: [
+        { label: 'Next preset', action: () => p.inst.step(1) },
+        { label: 'Previous preset', action: () => p.inst.step(-1) },
+        { label: 'Random preset', action: () => p.inst.random() },
+        { label: 'Choose a preset…', disabled: !MD.names.length, action: () => choosePreset(p) },
+        { sep: true },
+        ...MD_CYCLES.map((s) => ({ label: s ? `Change every ${s < 60 ? s + ' s' : s / 60 + ' min'}` : 'Keep the same preset', radio: (md.cycle || 0) === s, action: () => { md.cycle = s; MD.cycle = s; save(); } })),
+      ] });
+      items.push({ label: document.fullscreenElement === p.el ? 'Leave fullscreen' : 'Fullscreen', action: () => toggleFs(p) });
+      items.push({ sep: true });
+    }
     items.push({ label: `Add a visualiser${L.viz.length >= MAX_VIZ ? ` (max ${MAX_VIZ})` : ''}`, disabled: L.viz.length >= MAX_VIZ, action: () => add() });
     items.push({ label: 'Remove this visualiser', disabled: L.viz.length <= MIN_VIZ, action: () => remove(i) });
     items.push({ sep: true });
@@ -188,6 +206,30 @@ export function initViz() {
     items.push({ label: 'Reset visualiser sizes', action: reset });
     openMenu(items, e.clientX, e.clientY);
   }
+
+  // ------------------------------------------------------------------ Milkdrop helpers
+  function toggleFs(p) {
+    if (document.fullscreenElement === p.el) { document.exitFullscreen().catch(() => {}); return; }
+    if (p.el.requestFullscreen) p.el.requestFullscreen().then(() => wake(10)).catch(() => {});
+  }
+  function choosePreset(p) {
+    const body = document.createElement('div');
+    body.innerHTML = '<input class="md-q" type="search" placeholder="Search the presets" style="width:100%;margin-bottom:8px"><div class="md-list" role="listbox" tabindex="0"></div>';
+    const q = body.querySelector('.md-q'), list = body.querySelector('.md-list');
+    const draw = () => {
+      const words = q.value.toLowerCase().split(/\s+/).filter(Boolean);
+      const names = MD.names.filter((n) => words.every((w) => n.toLowerCase().includes(w)));
+      list.innerHTML = names.map((n) => `<div class="md-row${n === p.inst.preset ? ' sel' : ''}" role="option" data-n="${encodeURIComponent(n)}">${n.replace(/[&<>]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c]))}</div>`).join('') || '<p class="note">No preset has that name.</p>';
+    };
+    list.addEventListener('click', (e) => { const r = e.target.closest('.md-row'); if (!r) return; p.inst.show(decodeURIComponent(r.dataset.n)); list.querySelectorAll('.md-row.sel').forEach((x) => x.classList.remove('sel')); r.classList.add('sel'); });
+    q.addEventListener('input', draw);
+    import('./dialogs.js').then(({ modal }) => { modal({ title: `Milkdrop presets (${MD.names.length})`, body, width: '560px' }); draw(); setTimeout(() => { q.focus(); const s = list.querySelector('.sel'); if (s) s.scrollIntoView({ block: 'center' }); }, 0); });
+  }
+  if (!S.layout.milkdrop || typeof S.layout.milkdrop !== 'object') S.layout.milkdrop = { cycle: 30, preset: '' };
+  MD.cycle = MD_CYCLES.includes(S.layout.milkdrop.cycle) ? S.layout.milkdrop.cycle : 30; MD.current = String(S.layout.milkdrop.preset || '');
+  let mdSave = 0;
+  MD.listeners.add((name) => { S.layout.milkdrop.preset = name; clearTimeout(mdSave); mdSave = setTimeout(save, 2000); });
+  document.addEventListener('fullscreenchange', () => wake(10));
 
   // ------------------------------------------------------------------ drawing
   function frame(now) {
@@ -207,8 +249,8 @@ export function initViz() {
     const t = vizTheme(S.theme), square = document.documentElement.dataset.square === '1';
     for (const p of panels) {
       const { w, h, dpr, resized } = fit(p.canvas, q.dprMax);
-      if (!p.inst.persist) p.c.clearRect(0, 0, w, h);
-      p.inst.draw(p.c, { w, h, dpr, t, live, dt, sr, freq, time: an ? an.time : null, L: an ? an.L : null, R: an ? an.R : null, resized, fresh: p.fresh, lut: buildLut(t), bands, square, glow: q.glow });
+      if (!p.inst.persist && !p.inst.gl) p.c.clearRect(0, 0, w, h);
+      p.inst.draw(p.c, { w, h, dpr, t, live, dt, sr, freq, time: an ? an.time : null, L: an ? an.L : null, R: an ? an.R : null, resized, fresh: p.fresh, lut: buildLut(t), bands, square, glow: q.glow, perf: perfOf(S.settings) });
       p.fresh = false;
     }
     needsClear = false;

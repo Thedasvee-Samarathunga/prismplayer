@@ -29,3 +29,24 @@ export function sourceLabel(data) {
   if (!data || !data.found || !data.source) return '';
   return data.synced ? `${data.source} · synced` : `${data.source} · not synced`;
 }
+
+/** 83.5 -> "1:23.50" (the sync editor) */
+export function stampText(sec) {
+  const cs = Math.max(0, Math.round((sec || 0) * 100));
+  return `${Math.floor(cs / 6000)}:${String(Math.floor((cs % 6000) / 100)).padStart(2, '0')}.${String(cs % 100).padStart(2, '0')}`;
+}
+/** The sync editor's rows [{t, text}] -> LRC text: only lines with a time, sorted; '' when no line has one */
+export function buildLrc(rows) {
+  const st = (rows || []).filter((r) => r && r.t != null && Number.isFinite(r.t)).map((r, i) => ({ t: r.t, text: String(r.text || ''), i })).sort((a, b) => a.t - b.t || a.i - b.i);
+  if (!st.length) return '';
+  return st.map((r) => {
+    const cs = Math.max(0, Math.round(r.t * 100));
+    return `[${String(Math.floor(cs / 6000)).padStart(2, '0')}:${String(Math.floor((cs % 6000) / 100)).padStart(2, '0')}.${String(cs % 100).padStart(2, '0')}]${r.text}`;
+  }).join('\n') + '\n';
+}
+/** The per-song timing offset after a nudge (ms; limited to ±10 minutes, rounded to 10 ms; tiny leftovers snap to 0) */
+export function nudge(now, ms) {
+  let v = Math.round(((Number(now) || 0) + ms) / 10) * 10;
+  if (Math.abs(v) < 10) v = 0;
+  return Math.max(-600000, Math.min(600000, v));
+}

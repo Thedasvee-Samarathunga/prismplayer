@@ -89,7 +89,7 @@ export function initTransport() {
     bMute.innerHTML = S.muted || S.volume === 0 ? ICON.mute : ICON.vol;
     vol.setAttribute('aria-valuenow', Math.round((S.muted ? 0 : S.volume) * 100));
   }
-  function setVol(v, muted = false) { S.volume = Math.max(0, Math.min(1, v)); S.muted = muted; engine.setVolume(S.volume, S.muted); paintVol(); persist(); }
+  function setVol(v, muted = false) { S.volume = Math.max(0, Math.min(1, v)); S.muted = muted; engine.setVolume(S.volume, S.muted); paintVol(); persist(); emit('volume', S.volume); }
   slider(vol, {
     onMove: (f) => { setVol(f); },
     onEnd: () => {},

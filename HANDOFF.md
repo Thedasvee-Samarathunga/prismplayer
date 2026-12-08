@@ -1,6 +1,6 @@
 # Prism: handoff notes (read this first when continuing the project)
 
-Prism = foobar2000-style music player, Electron (Windows), UI colours follow album art. v2.1.0.
+Prism = foobar2000-style music player, Electron (Windows), UI colours follow album art. v2.2.0.
 Owner prefs: casual upbeat tone; always send COMPLETE files (never snippets); builds via GitHub Actions (no local VS); former developer.
 The owner CANNOT upload zips. To continue: ask them to run the PowerShell bundler (below) in the repo folder and upload the three text files.
 
@@ -109,3 +109,28 @@ The playlist / library lists are virtual (rows are recycled), so DOM order is NO
 - Icons: `scripts/make-icons.py` builds `build/icon.ico` (classic bitmaps 16-128 + PNG 256), `build/installer.ico` (classic only), `build/icon.png`, `src/ui/icon.png` from `build/icon-1024.png`. `win.icon` is `build/icon.ico` again; NSIS uses `installer.ico`. `installer.nsh` refreshes the icon cache twice (immediately and 5 s later via `ie4uinit -show`). build.yml rebuilds the icons if missing/invalid and has a new step that extracts the icon of the INSTALLED exe and of the Start menu / desktop shortcuts and fails on blank.
 - Tests added: `tags.test.js`, `covers.test.js`, `art.test.js`, `features21.test.js`, `python test/e2e_v21.py`.
 - NOT verified (no Windows here): the real icon in Explorer/taskbar after install (the build checks it), Electron's `nativeImage` thumbnails (a stand-in was used), tag writing on a file that is open for playback on Windows (falls back to a stop-and-retry prompt), real MusicBrainz/Deezer/iTunes responses (local stand-ins were used), M4A files with unusual atom layouts (these are refused, not guessed).
+
+## 2.2.0 (the foobar2000 components)
+- Lyrics: `lyrics.js` (server) sources in `SOURCES` order lrclib > netease > qq > musixmatch > genius (Genius only when nothing else was found), `tidy()`, `toLrc()`,
+  per-song prefs `lyrics-songs.json` ({offset ms, instrumental, noSearch}; offset applied in `_finish`), `bulk()`, `onFound` (index.js auto-save to .lrc / tags).
+  Routes `/api/lyrics/prefs`, `/api/lyrics/save`, `/api/lyrics/bulk`. Tags: `lyrics` edit (ID3 USLT, Vorbis LYRICS, MP4 ©lyr, ffmpeg). UI: cover menu, sync editor (`lyrics.js`), `lyriclogic.js` stampText/buildLrc/nudge,
+  hotkeys lyricsearlier / lyricslater, `actions.searchLyrics`, toast with an action button.
+- Discord: `electron/discord.js` (IPC frames, `buildActivity`, reconnects), main.js `presence` IPC + `applyDiscord` via `startServer({ onSettings })`; cover from `art.publicUrl` (iTunes, in memory).
+- Phone remote: `src/server/remote.js` (own listener, scrypt password hash, tokens in `remote-tokens.json`, rate limit, CSP), `src/ui/remote.html`; the window side is `src/ui/js/connect.js`
+  (PUT `/api/remote/state`, SSE `/api/remote/events` -> `runRemote`). `opts.remoteHost` for tests.
+- Milkdrop: `src/ui/js/milkdrop.js` (lazy-loads `/vendor/butterchurn/*`, fed from engine.analysis() L/R as 1024 bytes, no audio context), `gl: true` visualiser in vizlib (last in VIZ so never auto-picked);
+  viz.js mounts/unmounts it, preset submenu, chooser, fullscreen; `S.layout.milkdrop {cycle, preset}`.
+- DSD: `src/server/dsd.js` (DSF/DFF readers, DoP packing, `DopDecoder` = same shape as ffmpeg `Decoder`); feeder `opts.dopFor` / `opts.dsd` ({mode, pcmRate, lowpass});
+  native.js `dopFor()` / `devDop` (reopen on PCM <-> DoP), helper `O` command 6th field `dop`; helper DoP mode = no DSP, own markers, 0x69 silence. No head cache / crossfade / gain with DoP.
+- SACD: `src/server/sacd.js` (`readIso`, `readFrames`, `dsfStream` (plain DSD as a DSF stream on ffmpeg stdin), `writeDstFile` (DST via a temp DSDIFF: ffmpeg's iff demuxer needs to seek), `trackRecords`).
+  Library: `.iso` is an audio extension; `_isoTracks` (hidden parent `sacdParent`, children `sacd: {iso, area, index}`); `library.sacdArea` from settings.sacd.area.
+- Surround: feeder `DOWNMIX` (settings.downmix standard | lfe | dplii; standard = the old `-ac 2`), codec label "DTS in WAV", tags.js refuses non-PCM WAV.
+- Live format: `/api/live/bitrate` (ffprobe packets of a 2 s window, `ff.bitrateAt`), `src/ui/js/signal.js` (pure `signalPath`, `liveTech`), `livefmt.js` (status bar).
+- Columns: `src/ui/js/cols.js` (pure: COLUMNS, normalize / toggle / move / resize), plview.js header + CSS variables `--w-<id>` on #pl; `S.layout.plCols`. Ratings: `ff.ratingOf` + `popmRating`.
+- Play log: `play-history.json` ([id, ms, artist, title]), `/api/stats/history` (?format=csv), trackstats `pending` = local plays after the newest scrobble; `lfstats.playStats(id)` by settings.stats.source.
+- Theme: color.js `paletteBrightness`, `lookFor` (BRIGHT_COVER 0.42; flat->pastel, glass->frost), theme.js `appearance.autoLight`, `appearance.fade` -> `--theme-fade`.
+- Tests: lyrics3, connect, dsd, sacd (builds a synthetic SACD image incl. a DST area), surround, signal, cols, features22.
+- NOT verified (no Windows / no hardware here): DoP on a real DAC (bit-exact through the helper's test sink only), the Windows build of the helper was compiled (zig, no warnings) but not run;
+  Discord against the real Discord app (a fake IPC server was used); the phone remote through the Windows firewall; real SACD ISOs (a synthetic image built from the
+  Scarlet Book layout; DST decoding itself is ffmpeg's and could not be exercised: there is no DST encoder); real QQ Music / Genius / Musixmatch answers (stand-ins);
+  Milkdrop on a real GPU (software WebGL here).

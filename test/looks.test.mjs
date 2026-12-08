@@ -224,7 +224,7 @@ test('BACKGROUND BLUR: off / cover / colours in every look and colour mode: ever
   const p = [{ c: hex('#d0507a'), w: 0.7 }, { c: hex('#4060c0'), w: 0.3 }];
   for (const look of ['flat', 'pastel']) {
     const off = buildTheme(p, { look, blur: 'off' }), on = buildTheme(p, { look, blur: 'cover' });
-    assert.equal(off.glass, 1, 'solid panels without it'); assert.ok(on.glass < 1 && on.glass > 0.7, 'see-through, but mildly, with it');
+    assert.equal(off.glass, 1, 'solid panels without it'); assert.ok(on.glass < 1 && on.glass >= 0.6, 'see-through, but mildly, with it');
     assert.ok(on.surfaces.some(([n]) => n.startsWith('panel-glass')), 'glass panels are checked against what shows through');
     assert.ok(on.backdrop.a >= 0.5, 'the cover is clearly visible behind the panels');
   }

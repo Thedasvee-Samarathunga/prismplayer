@@ -144,6 +144,30 @@ class ArtService {
     }
     return null;
   }
+  /**
+   * A public https address of the album's cover (for Discord, which can only show pictures from the web): the iTunes artwork of the album.
+   * Only artist + album names are sent. Remembered per album for this session (misses too). '' when there is none.
+   */
+  async publicUrl(track) {
+    if (!track || !track.album) return '';
+    const key = albumKey(track);
+    this.urls = this.urls || new Map();
+    if (this.urls.has(key)) return this.urls.get(key);
+    const p = (async () => {
+      const album = track.album, artist = isVarious(albumArtistOf(track)) ? '' : albumArtistOf(track);
+      try {
+        const r = await getUrl(`${this.roots.itunes}/search?term=${encodeURIComponent((artist ? artist + ' ' : '') + album)}&entity=album&media=music&limit=8`, { headers: { Accept: 'application/json' }, timeout: 8000, maxBytes: 1 << 20 });
+        const j = r.status === 200 ? json(r) : null;
+        if (!j || !Array.isArray(j.results)) return '';
+        const best = j.results.map((a) => ({ a, sc: similar(a.collectionName, album) * 0.7 + (artist ? similar(a.artistName, artist) * 0.3 : 0.3) })).filter((c) => c.sc >= 0.7 && c.a.artworkUrl100).sort((x, y) => y.sc - x.sc)[0];
+        return best && /^https:\/\//.test(best.a.artworkUrl100) ? best.a.artworkUrl100.replace(/\/\d+x\d+(bb)?\./, '/512x512bb.') : '';
+      } catch (_) { this.urls.delete(key); return ''; }                       // offline: try again next time
+    })();
+    this.urls.set(key, p);
+    const v = await p;
+    if (this.urls.get(key) === p) this.urls.set(key, v);
+    return v;
+  }
   async _find(track) {
     const album = track.album, artist = isVarious(albumArtistOf(track)) ? '' : albumArtistOf(track);
     let lastErr = null;

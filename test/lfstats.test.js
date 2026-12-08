@@ -191,7 +191,7 @@ test('/api/recap/trackstats: library tracks by id; not ready without Last.fm; fo
   const { execFileSync } = require('child_process');
   execFileSync('ffmpeg', ['-v', 'error', '-y', '-f', 'lavfi', '-i', 'sine=frequency=300:duration=2', '-metadata', 'title=Paper Boats', '-metadata', 'artist=The Lantern Club', path.join(fx, 'p.mp3')]);
   execFileSync('ffmpeg', ['-v', 'error', '-y', '-f', 'lavfi', '-i', 'sine=frequency=500:duration=2', '-metadata', 'title=Unknown Tune', '-metadata', 'artist=Nobody', path.join(fx, 'u.mp3')]);
-  const app = await startServer({ dataDir: tmp('data'), port: 0, autoScan: false, lastfmRoot: mk.url, audioHelper: null });
+  const app = await startServer({ dataDir: tmp('data'), port: 0, autoScan: false, lastfmRoot: mk.url, audioHelper: null, recap: { now: () => NOW } });
   try {
     const J = (u, b, m = b ? 'POST' : 'GET') => fetch(app.url + u, { method: m, headers: { 'Content-Type': 'application/json' }, body: b ? JSON.stringify(b) : undefined }).then((r) => r.json());
     const added = await J('/api/library/add', { paths: [fx] });

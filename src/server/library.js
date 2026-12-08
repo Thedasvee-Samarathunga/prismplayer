@@ -9,6 +9,8 @@ const os = require('os');
 const path = require('path');
 const ff = require('./ffmpeg');
 const cue = require('./cue');
+const sacd = require('./sacd');
+const isIso = (f) => path.extname(f).toLowerCase() === '.iso';
 const { JsonStore } = require('./store');
 
 const SKIP_DIRS = new Set(['$recycle.bin', 'system volume information', 'node_modules', '.git']);
@@ -42,12 +44,14 @@ class Library {
   constructor(dataDir) {
     this.db = new JsonStore(path.join(dataDir, 'library.json'), { v: 1, tracks: {} });
     this.statsStore = new JsonStore(path.join(dataDir, 'stats.json'), {});
+    this.historyStore = new JsonStore(path.join(dataDir, 'play-history.json'), { v: 1, plays: [] });      // every play on this PC: [trackId, ms, artist, title] (newest last)
     this.tracks = new Map();
     this.version = 1;
     this.status = { scanning: false, found: 0, processed: 0, total: 0, errors: 0, startedAt: 0, finishedAt: 0, roots: [] };
     this.rgStatus = { running: false, done: 0, total: 0, failed: 0 };
     this._scanPromise = null;
     this.onScan = null;           // called after every finished scan (the server makes the album thumbnails ahead of time with it)
+    this.sacdArea = 'stereo';     // SACD images: which area becomes tracks (stereo | multichannel | both; Settings > Library)
     this._watchers = [];
     this._timer = null;
     this._poll = null;
@@ -55,6 +59,7 @@ class Library {
     const d = this.db.load();
     for (const t of Object.values(d.tracks || {})) this.tracks.set(t.id, t);
     this.statsStore.load();
+    this.historyStore.load();
   }
 
   // the whole-file entry of an audio file that a cue sheet splits into tracks is kept (it holds the probe result) but never listed
@@ -104,8 +109,17 @@ class Library {
     e.last = when;
     s[id] = e;
     this.statsStore.saveSoon();
+    const h = this.historyStore.get(), t = this.tracks.get(id);
+    if (!Array.isArray(h.plays)) h.plays = [];
+    h.plays.push([id, when, t ? t.artist || t.albumArtist || '' : '', t ? t.title || '' : '']);      // artist + title too: the play still means something after the file is gone
+    if (h.plays.length > 500000) h.plays.splice(0, h.plays.length - 500000);
+    this.historyStore.saveSoon(2000);
     return e;
   }
+  /** the local play log: [[id, ms, artist, title]] from `from` to `to` (ms) */
+  history(from = 0, to = Infinity) { const h = this.historyStore.get(); return (h.plays || []).filter((p) => p[1] >= from && p[1] <= to); }
+  /** per track: plays on this PC after `afterMs` (for "Last.fm + this PC": what Last.fm does not have yet) */
+  playsAfter(afterMs) { const out = {}; for (const p of this.historyStore.get().plays || []) if (p[1] > afterMs) out[p[0]] = (out[p[0]] || 0) + 1; return out; }
 
   // ---- folders ---------------------------------------------------------------------------
   async _online(dir) {
@@ -167,7 +181,7 @@ class Library {
         found.forEach((e, k) => {
           const stat = stats[k]; if (!stat) return;
           const old = this.tracks.get(e.id);
-          if (old && old.mtime === Math.floor(stat.mtimeMs) && old.size === stat.size && old.rgTrackPeak !== undefined) { old.root = f.path; old.extra = false; return; }
+          if (old && old.mtime === Math.floor(stat.mtimeMs) && old.size === stat.size && old.rgTrackPeak !== undefined && (!old.sacdParent || old.sacdWhich === this.sacdArea)) { old.root = f.path; old.extra = false; return; }
           todo.push({ file: e.file, root: f.path });
         });
       }
@@ -178,6 +192,7 @@ class Library {
         while (idx < todo.length) {
           const { file, root } = todo[idx++];
           try {
+            if (isIso(file)) { const r = await this._isoTracks(file, root, false); for (const x of r.tracks) seen.add(x.id); st.processed++; continue; }
             const t = await ff.probeTrack(file);
             const prev = this.tracks.get(t.id);
             t.added = prev && prev.added ? prev.added : Date.now();
@@ -185,7 +200,7 @@ class Library {
             if (prev && prev.rgScanned && t.rgTrack == null) { t.rgTrack = prev.rgTrack; t.rgTrackPeak = prev.rgTrackPeak; t.rgScanned = true; }
             this.tracks.set(t.id, t);
           } catch (e) {
-            st.errors++;
+            if (!isIso(file)) st.errors++;                               // an .iso that is not an SACD (a CD-ROM image...) is simply not music
           }
           st.processed++;
         }
@@ -211,7 +226,9 @@ class Library {
           for (const id of r.parents) claimed.add(id);
         } catch (_) { st.errors++; }
       }
-      for (const t of this.tracks.values()) { if (t.cue) continue; if (seen.has(t.id)) t.hidden = claimed.has(t.id) || undefined; }
+      // SACD images that did not change: their tracks are still there
+      for (const t of this.tracks.values()) if (t.sacd && seen.has(ff.trackId(t.sacd.iso)) && this.tracks.get(ff.trackId(t.sacd.iso)).sacdWhich === this.sacdArea) seen.add(t.id);
+      for (const t of this.tracks.values()) { if (t.cue || t.sacd || t.sacdParent) continue; if (seen.has(t.id)) t.hidden = claimed.has(t.id) || undefined; }
 
       // ---- purge. Only tracks of folders that were actually reachable may disappear.
       const byPath = new Map(roots.map((r) => [r.path, r]));
@@ -231,6 +248,27 @@ class Library {
       st.finishedAt = Date.now();
     }
     return st;
+  }
+
+  // ---- SACD images ------------------------------------------------------------------------
+  /** Reads an SACD image and (re)creates its tracks. The image itself is kept as a hidden entry (its size / date say whether it changed). */
+  async _isoTracks(file, root, extra) {
+    const stat = await fs.promises.stat(file);
+    const iso = await sacd.readIso(file);
+    const parentId = ff.trackId(file), prev = this.tracks.get(parentId);
+    const parent = { id: parentId, path: file, title: iso.album || path.parse(file).name, hasTitle: !!iso.album, artist: iso.artist || '', albumArtist: iso.artist || '', album: iso.album || '',
+      duration: 0, codecName: 'sacd', codec: 'SACD', hidden: true, sacdParent: true, sacdWhich: this.sacdArea, size: stat.size, mtime: Math.floor(stat.mtimeMs),
+      rgTrack: null, rgAlbum: null, rgTrackPeak: null, rgAlbumPeak: null, root: root || undefined, extra: extra ? true : undefined, added: (prev && prev.added) || Date.now(), offline: false };
+    this.tracks.set(parentId, parent);
+    const tracks = sacd.trackRecords(file, iso, stat, this.sacdArea, ff.trackId);
+    const keep = new Set(tracks.map((t) => t.id));
+    for (const [id, t] of Array.from(this.tracks)) if (t.sacd && t.parentId === parentId && !keep.has(id)) this.tracks.delete(id);     // another area chosen, or the image changed
+    for (const t of tracks) {
+      const old = this.tracks.get(t.id);
+      Object.assign(t, { parentId, root: root || undefined, extra: extra ? true : undefined, added: (old && old.added) || Date.now(), offline: false });
+      this.tracks.set(t.id, t);
+    }
+    return { parent, tracks };
   }
 
   // ---- cue sheets ------------------------------------------------------------------------
@@ -360,6 +398,11 @@ class Library {
         const file = files[idx++];
         try {
           const existing = this.tracks.get(ff.trackId(file));
+          if (isIso(file)) {                                                          // an SACD image: its tracks
+            if (existing && existing.sacdParent && existing.sacdWhich === this.sacdArea) { for (const t of this.tracks.values()) if (t.sacd && t.parentId === existing.id) out.push(t); continue; }
+            try { const r = await this._isoTracks(file, null, true); out.push(...r.tracks); } catch (_) { /* not an SACD */ }
+            continue;
+          }
           if (existing) { out.push(existing); continue; }
           const t = await ff.probeTrack(file);
           t.extra = true;
@@ -376,7 +419,7 @@ class Library {
     for (const cf of cueFiles) {
       try { const r = await this._cueTracks(cf, null, true); r.parents.forEach((id) => claimed.add(id)); r.tracks.forEach((t) => entries.push({ t, rank: files.length + cueFiles.indexOf(cf) })); } catch (_) { /* unreadable cue */ }
     }
-    for (const t of out) if (!claimed.has(t.id)) entries.push({ t, rank: order.has(t.id) ? order.get(t.id) : 1e9 });
+    for (const t of out) if (!claimed.has(t.id)) entries.push({ t, rank: order.has(t.id) ? order.get(t.id) : order.has(t.parentId) ? order.get(t.parentId) : 1e9 });
     if (this._signature() !== sig0) this._persist();                  // dropping songs the library already knows changes nothing
     entries.sort((a, b) => (a.rank - b.rank) || ((a.t.disc || 0) - (b.t.disc || 0)) || ((a.t.track || 0) - (b.t.track || 0)));
     return entries.map((e) => e.t);
@@ -386,7 +429,7 @@ class Library {
   async scanReplayGain({ all = false } = {}) {
     const rs = this.rgStatus;
     if (rs.running) return rs;
-    const todo = this.list().filter((t) => !t.cue && !t.offline && (all || (t.rgTrack == null || t.rgTrackPeak == null)) && fs.existsSync(t.path));
+    const todo = this.list().filter((t) => !t.cue && !t.sacd && !t.offline && (all || (t.rgTrack == null || t.rgTrackPeak == null)) && fs.existsSync(t.path));
     Object.assign(rs, { running: true, done: 0, total: todo.length, failed: 0 });
     (async () => {
       let idx = 0;
@@ -411,7 +454,7 @@ class Library {
     return rs;
   }
 
-  flush() { this.db.saveNow(); this.statsStore.saveNow(); }
+  flush() { this.db.saveNow(); this.statsStore.saveNow(); this.historyStore.saveNow(); }
 }
 
 module.exports = { Library, normalizeFolders, sameDirOrInside };

@@ -2,6 +2,7 @@
 //   c = 2D context of the panel, f = frame data:
 //   { w, h, dpr, t (theme), live, dt, sr, freq (Float32 dB spectrum or null), time (Float32 waveform), L, R (channel waveforms), resized, bands(n, fLo, fHi) }
 // Panels are swappable at run time (right-click a panel), so every visualiser must adapt to any panel size.
+import { milkdrop } from './milkdrop.js';
 import { toHex, mix } from './color.js';
 
 const hex = (c) => toHex(c);
@@ -437,6 +438,7 @@ export const VIZ = [
   { id: 'vu', label: 'VU needles', create: vu },
   { id: 'history', label: 'Level history', create: history },
   { id: 'ripple', label: 'Bass ripples', create: ripple },
+  { id: 'milkdrop', label: 'Milkdrop (WebGL)', create: milkdrop, gl: true },          // last: never picked automatically for a new panel
 ];
 export const VIZ_IDS = VIZ.map((v) => v.id);
 export const DEFAULT_VIZ = ['spectrum', 'scope', 'gram', 'meter'];

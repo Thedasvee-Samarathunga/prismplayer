@@ -9,7 +9,7 @@
  *   Anything else (used by the test-suite): a "sink" that writes the converted samples to $PRISM_SINK_FILE.
  *
  * stdin  = frames:  [1 byte command][4 byte little-endian length][payload]
- *   'O' open    "mode|deviceId|rate|bits|bufferMs"   mode = exclusive|shared, bits = 0(auto)|16|24|32
+ *   'O' open    "mode|deviceId|rate|bits|bufferMs|dop"   mode = exclusive|shared, bits = 0(auto)|16|24|32, dop = 1: DSD over PCM (exclusive only, see below)
  *   'K' close the device (releases it for other programs)
  *   'P' pcm     u32 epoch + interleaved stereo float32 little-endian; stale epochs are dropped
  *   'F' flush   "epoch"    drop everything queued, accept PCM of this epoch from now on
@@ -19,6 +19,9 @@
  *   'Q' queue end "epoch"   print "drained <epoch>" once everything queued has been played
  *   'C' caps    "mode|deviceId"   print the sample rates the device accepts
  *   'X' quit
+ * DoP (DSD over PCM, v1.1): the PCM frames carry DSD. Each 24-bit sample = [marker][16 DSD bits]; the server sends the DSD bits as exact 24-bit
+ * values (float = int24 / 2^23), this helper stamps the markers itself (0x05 / 0xFA, alternating every frame, both channels the same), never touches
+ * the bits (no EQ, no volume, no fades: a DAC that sees a changed bit leaves DSD mode) and plays DSD silence (0x69) when there is nothing to play.
  * stdout = lines:  ready | fmt <rate> <bits> <mode> <name> | caps <r1,r2,..> | pos <epoch> <frames> |
  *                  drained <epoch> | underrun <n> | err <message>
  */
@@ -80,6 +83,9 @@ static int g_prebuf = 1;               /* after a flush wait for ~100 ms of audi
 static int g_rate = 0;                 /* current device rate */
 static int g_bits = 0;                 /* container bits actually used: 16, 24 (packed), 32, 33 = 24-in-32 */
 static int g_dither = 0;
+static int g_dop = 0;                  /* DSD over PCM: see the top of this file */
+static int g_dop_mark = 0;
+#define DOP_SILENCE ((float)(0x6969 / 8388608.0))   /* the DSD idle pattern 01101001 01101001 (exact in float) */
 
 /* equaliser */
 static int g_eq_on = 0;
@@ -145,6 +151,18 @@ static inline int32_t to_int(double v, double scale, int dither) {
 
 /* float stereo -> device bytes */
 static void convert(const float *in, unsigned char *out, int frames) {
+    if (g_dop) {                                                  /* exact 16 DSD bits + our own marker; 24 valid bits in any container */
+        for (int i = 0; i < frames; i++) {
+            int32_t mark = (g_dop_mark ^= 1) ? 0x05 : 0xFA;
+            for (int c = 0; c < 2; c++) {
+                int32_t s = ((int32_t)lrint((double)in[i * 2 + c] * 8388608.0) & 0xFFFF) | (mark << 16);
+                if (s & 0x800000) s -= 0x1000000;                  /* sign-extend the 24-bit value */
+                if (g_bits == 24) { out[0] = (unsigned char)s; out[1] = (unsigned char)(s >> 8); out[2] = (unsigned char)(s >> 16); out += 3; }
+                else { int32_t v = (int32_t)((uint32_t)s << 8); memcpy(out, &v, 4); out += 4; }      /* 33 (24 in 32) and 32 */
+            }
+        }
+        return;
+    }
     int n = frames * 2;
     for (int i = 0; i < n; i++) {
         double v = in[i];
@@ -182,6 +200,17 @@ static void render_float(float *dst, int frames) {
         g_underruns += (uint64_t)(frames - have);
     }
     g_played += (uint64_t)have;
+    if (g_dop) {                                                  /* DSD: untouched; paused, starting or starved = DSD silence */
+        if (!playing || hold) have = 0;
+        for (int i = have; i < frames; i++) { dst[i * 2] = DOP_SILENCE; dst[i * 2 + 1] = DOP_SILENCE; }
+        g_env = (playing && !hold) ? 1.0 : 0.0;
+        int drained_d = 0;
+        if (g_eoq_epoch == g_epoch && g_count == 0 && !g_drained_sent && playing && !hold) { g_drained_sent = 1; drained_d = 1; }
+        uint32_t epd = g_epoch;
+        mutex_unlock(&g_lock);
+        if (drained_d) say("drained %u", epd);
+        return;
+    }
 
     int eq_on = g_eq_on;
     double pre = g_eq_pre;
@@ -409,7 +438,9 @@ static int backend_open(const char *mode, const char *id, int rate, int bitsPref
     if (!get_device(id, &g_dev)) { snprintf(err, errn, "output device not found"); return 0; }
     dev_name(g_dev, g_devname, sizeof g_devname);
     int order[4], n = 0;
-    if (!exclusive) order[n++] = 0;                                  /* shared: float, Windows converts */
+    if (g_dop && !exclusive) { snprintf(err, errn, "DSD over PCM needs exclusive mode"); dev_close(); return 0; }
+    if (g_dop) { order[n++] = 33; order[n++] = 24; order[n++] = 32; }   /* DoP: 24 valid bits are needed */
+    else if (!exclusive) order[n++] = 0;                             /* shared: float, Windows converts */
     else if (bitsPref == 16) order[n++] = 16;
     else if (bitsPref == 24) { order[n++] = 33; order[n++] = 24; }
     else if (bitsPref == 32) order[n++] = 32;
@@ -545,6 +576,8 @@ static int backend_open(const char *mode, const char *id, int rate, int bitsPref
     if (!rate_ok(rate)) { snprintf(err, errn, "%s does not accept %d Hz in %s mode", g_devname, rate, mode); return 0; }
     g_bits = bitsPref == 16 ? 16 : bitsPref == 32 ? 32 : bitsPref == 24 ? 24 : 33;
     if (!g_exclusive) g_bits = 0;                 /* shared: float */
+    if (g_dop && !g_exclusive) { snprintf(err, errn, "DSD over PCM needs exclusive mode"); return 0; }
+    if (g_dop && g_bits == 16) g_bits = 33;
     g_dither = (g_bits == 16);
     g_rate = rate;
     const char *f = getenv("PRISM_SINK_FILE");
@@ -645,9 +678,10 @@ int main(int argc, char **argv) {
             uint32_t ep = (uint32_t)strtoul((char *)payload, NULL, 10);
             mutex_lock(&g_lock); g_eoq_epoch = ep; g_drained_sent = 0; mutex_unlock(&g_lock);
         } else if (cmd == 'O') {
-            char *parts[5]; split((char *)payload, parts, 5);
+            char *parts[6]; split((char *)payload, parts, 6);
             char err[300] = "";
             int rate = atoi(parts[2]), bits = atoi(parts[3]), buf = atoi(parts[4]);
+            mutex_lock(&g_lock); g_dop = atoi(parts[5]) == 1; g_dop_mark = 0; mutex_unlock(&g_lock);
             if (backend_open(parts[0], parts[1], rate, bits, buf, err, sizeof err))
                 say("fmt %d %d %s %s", g_rate, g_bits == 0 ? 32 : g_bits == 33 ? 24 : g_bits, backend_exclusive() ? "exclusive" : "shared", backend_devname());
             else say("err %s", err);

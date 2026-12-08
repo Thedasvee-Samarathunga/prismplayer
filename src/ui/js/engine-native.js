@@ -130,6 +130,6 @@ export class NativeEngine {
       } else this._an = null;
     } catch (_) { this._an = null; } finally { this._visBusy = false; }
   }
-  info() { const d = this.device; return { kind: 'native', rate: d ? d.rate : 0, bits: d ? d.bits : 0, label: d ? `${d.mode === 'exclusive' ? 'WASAPI exclusive' : 'WASAPI shared'} · ${d.name} · ${d.rate} Hz / ${d.bits}-bit` : 'WASAPI' }; }
+  info() { const d = this.device; return { kind: 'native', rate: d ? d.rate : 0, bits: d ? d.bits : 0, dop: !!(d && d.dop), label: d ? `${d.mode === 'exclusive' ? 'WASAPI exclusive' : 'WASAPI shared'} · ${d.name} · ${d.dop ? `DSD${Math.round(d.rate * 16 / 44100)} over PCM (DoP, ${d.rate} Hz)` : `${d.rate} Hz / ${d.bits}-bit`}` : 'WASAPI' }; }
   close() { if (this.es) { this.es.close(); this.es = null; } clearInterval(this._visTimer); this._visTimer = 0; return post('/api/native/stop').catch(() => {}); }
 }

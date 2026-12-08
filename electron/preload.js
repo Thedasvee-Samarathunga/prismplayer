@@ -19,6 +19,9 @@ contextBridge.exposeInMainWorld('prismHost', {
   onHotkey: (cb) => ipcRenderer.on('hotkey', (_e, action) => cb(String(action))),
   // tells the desktop shell what is playing, for the previous / play-pause / next buttons in the taskbar preview
   setPlaybackState: (st) => ipcRenderer.send('playback-state', { playing: !!(st && st.playing), hasTrack: !!(st && st.hasTrack) }),
+  // Discord Rich Presence: what is playing ({ id, playing, position }); the shell builds the activity from the settings
+  setPresence: (st) => ipcRenderer.send('presence', st && st.id ? { id: String(st.id), playing: !!st.playing, position: Number(st.position) || 0 } : null),
+  discordStatus: () => ipcRenderer.invoke('discord-status'),
   // dropped files / folders -> real file system paths
   pathsFromDrop: (files) => Array.from(files).map((f) => webUtils.getPathForFile(f)).filter(Boolean),
 });

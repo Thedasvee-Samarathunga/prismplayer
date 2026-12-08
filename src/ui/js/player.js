@@ -10,7 +10,7 @@ let volume = 0.8, muted = false, eq = { enabled: false, preamp: 0, gains: new Ar
 
 function make(kind) {
   const e = kind === 'native'
-    ? new NativeEngine(emit, () => ({ mode: outputCfg.mode, deviceId: outputCfg.deviceId, bits: Number(outputCfg.bits) || 0, bufferMs: Number(outputCfg.bufferMs) || 0, matchRate: outputCfg.matchRate !== false }))
+    ? new NativeEngine(emit, () => ({ mode: outputCfg.mode, deviceId: outputCfg.deviceId, bits: Number(outputCfg.bits) || 0, bufferMs: Number(outputCfg.bufferMs) || 0, matchRate: outputCfg.matchRate !== false, dsd: outputCfg.dsd || null }))
     : new WebEngine(emit);
   e.setVolume(volume, muted); e.setEq(eq);
   if (kind === 'web') e.sinkId = outputCfg.webDeviceId || '';

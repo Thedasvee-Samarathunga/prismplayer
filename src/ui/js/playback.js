@@ -101,8 +101,8 @@ export async function reapplyGain() {
   armNext();
 }
 
-export function seekBy(sec) { if (P.cur) engine.seek(engine.position + sec); }
-export function seekTo(sec) { if (P.cur) { engine.seek(sec); P.lastPos = sec; } }
+export function seekBy(sec) { if (P.cur) { engine.seek(engine.position + sec); emit('engine:seeked'); } }
+export function seekTo(sec) { if (P.cur) { engine.seek(sec); P.lastPos = sec; emit('engine:seeked'); } }
 
 function onError(msg) {
   const t = P.cur && P.cur.track;

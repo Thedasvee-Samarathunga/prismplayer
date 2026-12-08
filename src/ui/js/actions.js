@@ -80,3 +80,28 @@ export async function revealTrack(id) {
     if (r.fallback) toast('That file is missing, so its folder was opened instead.', { ms: 3500 });
   } catch (e) { toast(e.message || 'Could not open the folder.', { error: true }); }
 }
+
+// Bulk lyrics search (playlist / library > right-click > Search for lyrics): the server looks the songs up one by one in the background,
+// with the normal rules (sources, cache, "keep lyrics found online"). A toast shows how far it is and can stop it.
+let lyricsPoll = 0;
+export async function searchLyrics(ids) {
+  ids = Array.from(new Set((ids || []).filter(Boolean)));
+  if (!ids.length) { toast('Select some songs first.', { ms: 2200 }); return; }
+  const l = (S.settings && S.settings.lyrics) || {};
+  if (l.online === false) { toast('Online lyrics lookup is off (Settings › Lyrics).', { error: true, ms: 4000 }); return; }
+  let st;
+  try { st = await api.post('/api/lyrics/bulk', { ids }); } catch (e) { toast('Could not start: ' + e.message, { error: true }); return; }
+  if (st.running && st.total !== ids.length && st.done) toast('A lyrics search is already running; this one waits until it has finished.', { ms: 3000 });
+  const tt = toast('', { ms: 3600000, action: { label: 'Stop', onClick: () => api.post('/api/lyrics/bulk', { stop: true }).catch(() => {}) } });
+  const show = (x) => { if (tt && tt.set) tt.set(`Lyrics: ${x.done} of ${x.total} songs · ${x.found} found (${x.synced} synced)${x.saved ? ` · ${x.saved} saved` : ''}`); };
+  show(st);
+  clearInterval(lyricsPoll);
+  lyricsPoll = setInterval(async () => {
+    try { st = await api.get('/api/lyrics/bulk'); } catch (_) { return; }
+    show(st);
+    if (!st.running) {
+      clearInterval(lyricsPoll); if (tt && tt.close) tt.close();
+      toast(`Lyrics search ${st.stop ? 'stopped' : 'finished'}: ${st.found} of ${st.done} songs have lyrics (${st.synced} synced)${st.failed ? `, ${st.failed} could not be checked online` : ''}.`, { ms: 6000 });
+    }
+  }, 800);
+}

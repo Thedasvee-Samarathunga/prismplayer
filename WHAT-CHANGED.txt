@@ -1,8 +1,57 @@
-Prism 2.1.1. Unzip over the repo (it contains binary icon files) and commit. Everything below is in this one zip.
-- DJ: "Start a new mix" always builds a fresh queue and plays it; separate "Stop the mix". New "By artist" source (search, pick several). "Clear all" empties picked genres / artists.
-- Lyrics: NetEase Cloud Music is tried when LRCLIB has no synced lyrics (Settings > Lyrics, can be switched off). Right-click the album art > Add synced lyrics (paste LRC or load a file), edit, remove, search again.
-- Colours: new "Album colours: super vivid" (brighter and more saturated than vivid).
-- Settings > Backup: export all settings AND the window layout (panel sizes, visualisers, lyrics overlay, volume, play order) to a file, import them again (includes scrobbling logins: keep the file private).
-- Taskbar preview: previous / play-pause / next buttons.
-- Icon: plain-bitmap .ico files (standard sizes), the window uses the .ico, .gitattributes keeps icon files binary. The package description is now just "Prism Player": the long one overflowed the installer's shortcuts (blank icon, garbage in "Start in").
-- Cover lyrics button fades out until hovered (app.css).
+Prism 2.2.0: the foobar2000 components, the Prism way. Copy these files over the repo and commit (nothing binary changed).
+
+Lyrics (from OpenLyrics)
+- More sources: QQ Music (on), Genius (plain lyrics, asked last, on), Musixmatch (off by default; optional token). Settings > Lyrics.
+- Right-click the album art: Sync the lyrics to the music (play + press Enter on each line), Timing (lines earlier / later, also Alt+Up / Alt+Down),
+  Save lyrics (as an .lrc next to the song, into its tags, or both), Instrumental (never looked up), Never search online for this song.
+- Search for lyrics for many songs at once: select them > right-click > Search for lyrics (progress + Stop in a toast).
+- Keep lyrics found online as .lrc / in the tags (option; an existing .lrc is never replaced), tidy them (HTML characters, blank lines),
+  never search online for some genres, and the look of sung lines (dim / fainter / stay lit) with an optional fade.
+
+Discord (from foo_discord_rich)
+- Settings > Connect: "Listening to ..." on your Discord profile: two lines you choose ({title}, {artist}, ...), progress bar or time left,
+  the album cover (looked up on iTunes), optionally while paused. Needs your own free Discord application ID (the tab explains it).
+
+Phone remote (from foo_beefweb)
+- Settings > Connect: set a password, switch it on, open the address it shows on your phone (same Wi-Fi). Play / pause / skip / seek / volume /
+  play order, the playlist (tap to play), search + play / add. Separate listener: only the remote page and its routes are reachable, everything
+  needs the password (stored as a hash, rate limited). Optional "watch only".
+
+Milkdrop (from foo_vis_projectM)
+- New visualiser: right-click a visualiser > Milkdrop (WebGL). 100 presets, next / previous / random / choose (searchable), automatic change
+  every 15 s to 2 min, fullscreen. Off at the Light visualiser quality. Butterchurn (MIT) is in src/ui/vendor/butterchurn.
+
+DSD (from foo_dsd_processor / foo_input_sacd)
+- Settings > Output > DSD: send DSD to the DAC as DSD over PCM (DoP, WASAPI exclusive): the bits arrive unchanged (checked bit for bit).
+  Volume / EQ / ReplayGain do not apply then. DST, multichannel and DACs without the DoP rate fall back to PCM by themselves.
+- DSD to PCM: choose the PCM rate (88.2 / 176.4 / 352.8 kHz) and an optional 50 / 30 kHz low-pass against DSD's ultrasonic noise.
+- SACD disc images (.iso) are music now: their tracks (titles, artists from the disc) show up like any album. Stereo area by default,
+  multichannel or both in Settings > Library. Plain DSD and DST discs; seeking; gapless.
+
+Surround (from foo_input_dts)
+- DTS hidden in .wav files (DTS-CD rips) is shown as "DTS in WAV" and decoded (ffmpeg already did the decoding; now it is tested),
+  and the tag editor refuses to rewrite such a file (that would have broken it for other players).
+- Settings > Playback > Surround to stereo: standard / with the LFE channel / Dolby Pro Logic II.
+
+Live format (from foo_dyndec)
+- Status bar: the real bit rate around the play position (VBR files), and the signal path: "Bit-perfect", or what changes the sound
+  (resampling, volume, EQ, ReplayGain, downmix, DSD conversion, Windows mixer). Hover it for the details.
+
+Playlist columns (from Columns UI)
+- Right-click the column header: show / hide 23 columns (artist, album artist, track no., year, genre, composer, rating, plays, first / last
+  played, added, codec, bit rate, sample rate, bits, channels, ReplayGain, size, file name, folder ...). Drag to reorder, drag the edge to resize,
+  click to sort. Remembered, and in the settings backup.
+- Ratings are read from the files (ID3 POPM, RATING, FMPS_RATING) and shown in the column and the info panel.
+
+Colours (from foo_artcolor)
+- Settings > Appearance: Light look for bright covers (Flat -> Pastel, Frosted glass -> Frosted pastel) and how fast the colours change.
+
+Play history (from foo_enhanced_playcount)
+- Every play on this PC is written down with its time (also without Last.fm); Settings > Backup > Export play history (CSV).
+- Settings > Library > Play counts: Last.fm / this PC / both (Last.fm plus the plays here it does not have yet).
+
+Also fixed
+- Submenus near the right edge of the window opened on top of their own menu: they open to the left now.
+- package.json is 2.2.0; .gitignore only ignores the top-level vendor / dist folders (src/ui/vendor is part of the app).
+
+Tests: npm test 335 / 335 (34 new). New: lyrics3, connect, dsd, sacd, surround, signal, cols, features22 (.js and .mjs).
