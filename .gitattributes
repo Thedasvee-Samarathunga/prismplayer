@@ -1,0 +1,18 @@
+# Keep binary files byte-exact (no line-ending conversion): a converted .ico / .png is a broken icon.
+*.ico   binary
+*.png   binary
+*.jpg   binary
+*.woff2 binary
+*.exe   binary
+
+# Text files: normalised in the repository, native line endings on checkout.
+*.js    text eol=lf
+*.mjs   text eol=lf
+*.json  text eol=lf
+*.css   text eol=lf
+*.html  text eol=lf
+*.svg   text eol=lf
+*.c     text eol=lf
+*.py    text eol=lf
+*.md    text eol=lf
+*.yml   text eol=lf
