@@ -1,0 +1,22 @@
+# dependencies and build output
+node_modules/
+/dist/
+/vendor/
+/diagnostics/
+
+# made by the tests (npm test / python test/*.py)
+test/fixtures/
+test/dsd_gen
+test/dsd_gen.exe
+test/prism-audio-test
+test/prism-audio-test.exe
+__pycache__/
+*.pyc
+
+# editor / OS clutter
+.DS_Store
+Thumbs.db
+desktop.ini
+.vscode/
+.idea/
+*.log
