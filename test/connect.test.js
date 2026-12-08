@@ -243,6 +243,8 @@ test('phone: lyrics, stream mode (the file itself or a WAV, both seekable), play
     assert.equal(wav.length, Number(r.headers.get('content-length')));
     r = await get(`/r/audio?id=${b.id}&can=flac`); assert.equal(r.headers.get('content-type'), 'audio/flac'); await r.arrayBuffer();
     r = await get(`/r/audio?id=${b.id}&can=flac&orig=0`); assert.equal(r.headers.get('content-type'), 'audio/wav'); await r.arrayBuffer();
+    r = await get(`/r/audio?id=${b.id}&can=flac&mid=1`); assert.equal(r.headers.get('content-type'), 'audio/wav', 'a FLAC started mid-song comes as the WAV (one request to get there)'); await r.arrayBuffer();
+    r = await get(`/r/audio?id=${a.id}&can=mp3&mid=1`); assert.equal(r.headers.get('content-type'), 'audio/mpeg', 'an mp3 seeks quickly as it is'); await r.arrayBuffer();
     r = await get(`/r/audio?id=${b.id}&can=mp3`, { Range: 'bytes=44-1043' });
     assert.equal(r.status, 206); assert.equal((await r.arrayBuffer()).byteLength, 1000);
     // what the phone plays counts like a play on the PC

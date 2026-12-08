@@ -208,7 +208,7 @@ class RemoteService {
       const file = path.join(this.o.uiDir, 'remote.html');
       const buf = await fs.promises.readFile(file);
       res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-cache', 'X-Frame-Options': 'DENY',
-        'Content-Security-Policy': "default-src 'self'; img-src 'self' data: blob:; style-src 'unsafe-inline' 'self'; script-src 'unsafe-inline' 'self'; connect-src 'self'; frame-ancestors 'none'" });
+        'Content-Security-Policy': "default-src 'self'; img-src 'self' data: blob:; media-src 'self' data: blob:; style-src 'unsafe-inline' 'self'; script-src 'unsafe-inline' 'self'; connect-src 'self'; frame-ancestors 'none'" });
       return res.end(buf);
     }
     if (PUBLIC[p]) {
@@ -320,7 +320,10 @@ class RemoteService {
         if (t.sacd) return send(res, 415, { error: 'Songs from an SACD image can only play on the PC.' });
         const can = new Set(String(q.get('can') || '').split(',').filter(Boolean));
         if (this.phone && this.phone.key === tokKey(this._raw(req, q))) this._phoneAlive();    // still streaming (its timers may sleep while the screen is off)
-        return this.o.audio(req, res, t, q.get('orig') !== '0' && !!phoneCodec(t, can));
+        // starting in the middle (switching to Stream, resuming): a FLAC / ALAC file makes the phone search for the place with several requests,
+        // the WAV made on the PC jumps there with one (lossless all the same), so that song comes as the WAV
+        const k = q.get('orig') !== '0' ? phoneCodec(t, can) : '';
+        return this.o.audio(req, res, t, !!k && !(q.get('mid') === '1' && (k === 'flac' || k === 'alac')));
       }
       case '/r/phone': {                           // Stream mode: what the phone plays (the Prism window shows it, as if it played it, without sound)
         if (req.method !== 'POST') return send(res, 405, { error: 'POST only' });

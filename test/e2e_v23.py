@@ -85,6 +85,15 @@ try:
         check('… and the window shows it', W('window.__prism.P.cur.track.title') == 'River Glass')
         ph.click('#prev'); ph.wait_for_timeout(2000)
         check('a song changed on the phone shows in the window', W('window.__prism.P.cur.track.title') == 'Paper Moon')
+        # the end of a song: the next one, already loading in the second player, starts at once; the window follows
+        ph.wait_for_timeout(3000)
+        check('the next song is loading in the background', Ph("window.__prism.audio !== document.getElementById('audio2') ? document.getElementById('audio2').src.includes('/r/audio') : document.getElementById('audio').src.includes('/r/audio')"))
+        Ph("(() => { const a = window.__prism.audio; a.currentTime = a.duration - 1.2; })()"); ph.wait_for_timeout(2500)
+        check('end of a song: the next one plays straight on', ph.inner_text('#title') == 'River Glass' and not Ph('window.__prism.audio.paused') and Ph('window.__prism.audio.currentTime') > 0.3, (ph.inner_text('#title'), Ph('window.__prism.audio.currentTime')))
+        win.wait_for_timeout(1200)
+        check('… and the window follows', W('window.__prism.P.cur.track.title') == 'River Glass')
+        ph.click('#prev'); ph.wait_for_timeout(2000)
+        check('back to the first song', ph.inner_text('#title') == 'Paper Moon' and W('window.__prism.P.cur.track.title') == 'Paper Moon')
         hist0 = len(api('/api/stats/history')['plays'])
         # ---- visualizer in Stream mode: the phone's own audio
         ph.click('#tabs [data-tab=vizpane]'); ph.wait_for_timeout(2000)

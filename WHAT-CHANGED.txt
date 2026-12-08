@@ -1,3 +1,12 @@
+Prism 2.3.3: Stream mode starts songs faster.
+- The next song loads in the background (a second player on the phone page) while the current one plays: the end of a song and "next" start
+  the next song at once (measured on a slow phone-like connection: 260 ms -> 10 ms at the end of a song, 185 ms -> 40 ms for next). Follows the
+  play order, including shuffle (the next shuffled song is picked in advance). iPhones: both players are unlocked by your first taps.
+- Starting in the middle of a FLAC / ALAC song (switching to Stream, resuming) asks the PC for the lossless WAV of that song, which reaches the
+  right second with one request instead of several (about 1 s -> 0.55 s). Songs that start from the beginning still come as the file itself.
+- The cover, its colours and the blurred backdrop are fetched after the sound starts (or after 1.5 s), so they do not compete with it.
+- Phone page: media-src allows data: (the silent sound that unlocks the second player on iPhones).
+
 Prism 2.3.2: panels without outlines.
 - Settings > Appearance > "Outlines around the panels" (also View > Panel outlines). Off: no edge line and no light rim on the panels, in every
   look (most noticeable in Frosted glass and Frosted pastel), so they sit flush; the soft shadow stays. The phone page follows the setting.

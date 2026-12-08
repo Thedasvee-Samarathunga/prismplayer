@@ -232,7 +232,7 @@
     </div>
   </div>
 </div>
-<audio id="audio" preload="auto" playsinline></audio>
+<audio id="audio" preload="auto" playsinline></audio><audio id="audio2" preload="auto" playsinline></audio>
 <div id="toast" hidden></div>
 <script type="module">
 
@@ -423,7 +423,11 @@ let token = '';
   $('logout').addEventListener('click', async () => { try { await call('/r/logout', {}); } catch (_) {} showLogin(); });
 
   // ================================================================ stream mode: this phone plays the songs (streamed from the PC)
-  const audio = $('audio');
+  // Two players: the one that plays, and the next song loading behind it, so a song change (the end of a song, next) starts at once.
+  const decks = [$('audio'), $('audio2')];
+  let audio = decks[0];
+  const other = () => (audio === decks[0] ? decks[1] : decks[0]);
+  const onA = (ev, fn) => decks.forEach((el) => el.addEventListener(ev, (e) => { if (e.target === audio) fn(e); }));   // events of the player that plays
   // what this phone's browser plays as it is (the rest comes as a lossless WAV made on the PC)
   const CAN = (() => {
     const a = document.createElement('audio'), ok = (m) => !!(a.canPlayType && a.canPlayType(m));
@@ -431,30 +435,57 @@ let token = '';
       ['vorbis', 'audio/ogg; codecs="vorbis"'], ['opus', 'audio/ogg; codecs="opus"'], ['wav', 'audio/wav']].filter(([, m]) => ok(m)).map(([k]) => k).join(',');
   })();
   const VOL_OK = (() => { try { const a = document.createElement('audio'); a.volume = 0.5; return Math.abs(a.volume - 0.5) < 0.01; } catch (_) { return false; } })();   // iPhones: only the hardware buttons
-  // q: [{id, title, artist, album, duration, rev, pc}] (pc: the song's place in the PC playlist it came from), i: the one that plays
-  const SP = { q: [], i: -1, order: 'default', started: 0, played: 0, counted: false, lastPos: 0, conv: false, errs: 0, np: false, seekTo: 0 };
+  // q: [{id, title, artist, album, duration, rev, pc}] (pc: the song's place in the PC playlist it came from), i: the one that plays, shuf: the next one in shuffle
+  const SP = { q: [], i: -1, order: 'default', started: 0, played: 0, counted: false, lastPos: 0, conv: false, errs: 0, np: false, seekTo: 0, shuf: -1 };
   try { const sv = JSON.parse(LS.get('prismStream') || 'null'); if (sv && Array.isArray(sv.q)) Object.assign(SP, { q: sv.q.slice(0, 2000), i: Number.isInteger(sv.i) ? sv.i : -1, order: sv.order || 'default', seekTo: Number(sv.pos) || 0 }); } catch (_) {}
   let saveAt = 0;
   const spSave = () => { saveAt = Date.now(); LS.set('prismStream', JSON.stringify({ q: SP.q, i: SP.i, order: SP.order, pos: audio.currentTime || SP.seekTo || 0 })); };
   const spCur = () => SP.q[SP.i] || null;
+  const srcOf = (t, conv, mid) => `/r/audio?id=${enc(t.id)}&can=${CAN}&orig=${conv ? 0 : 1}${mid ? '&mid=1' : ''}&t=${enc(token)}`;
+  const playIt = () => { const p = audio.play(); if (p && p.catch) p.catch((e) => { if (e && e.name === 'NotAllowedError') toast('Tap play to start.'); }); };
   function spSrc(t, at, autoplay) {
     SP.seekTo = at || 0;
-    audio.src = `/r/audio?id=${enc(t.id)}&can=${CAN}&orig=${SP.conv ? 0 : 1}&t=${enc(token)}`;
+    // "#t=": the browser asks for that second straight away (no load-then-seek round trip)
+    audio.src = srcOf(t, SP.conv, at > 1) + (at > 0.05 ? `#t=${at.toFixed(2)}` : '');
     audio.load();
-    if (autoplay) { const p = audio.play(); if (p && p.catch) p.catch((e) => { if (e && e.name === 'NotAllowedError') toast('Tap play to start.'); }); }
+    if (autoplay) playIt();
   }
+  // ---- the next song, loading in the other player
+  const PRE = { el: null, id: '' };
+  let preTimer = 0;
+  function peekNext() {
+    const n = SP.q.length; if (!n || SP.order === 'repeat-track') return -1;
+    if (SP.order === 'shuffle') { if (!(SP.shuf >= 0 && SP.shuf < n && SP.shuf !== SP.i)) SP.shuf = n > 1 ? (SP.i + 1 + Math.floor(Math.random() * (n - 1))) % n : -1; return SP.shuf; }
+    const j = SP.i + 1; return j < n ? j : SP.order === 'repeat-playlist' ? 0 : -1;
+  }
+  function preload() {
+    clearTimeout(preTimer);
+    if (mode !== 'stream') return;
+    const t = SP.q[peekNext()];
+    if (!t || t.id === (spCur() || {}).id || (PRE.el && PRE.id === t.id)) return;
+    const el = other();
+    el.src = srcOf(t, false); el.load(); el.volume = audio.volume;
+    PRE.el = el; PRE.id = t.id;
+  }
+  const preloadSoon = (ms = 2500) => { clearTimeout(preTimer); preTimer = setTimeout(preload, ms); };     // after the song that starts has its own head start
   function spLoad(i, { startAt = 0, autoplay = true } = {}) {
     const t = SP.q[i]; if (!t) return;
     Object.assign(SP, { i, conv: false, counted: false, played: 0, lastPos: startAt, np: false, started: Math.floor(Date.now() / 1000) });
-    spSrc(t, startAt, autoplay);
+    if (PRE.el && PRE.id === t.id && startAt < 0.05 && !PRE.el.error && PRE.el.readyState >= 1) {
+      const old = audio; audio = PRE.el; PRE.el = null; PRE.id = '';            // it is already loading (or loaded): play that player
+      old.pause(); old.removeAttribute('src'); old.load();
+      SP.seekTo = 0; if (audio.currentTime) audio.currentTime = 0;
+      if (autoplay) playIt();
+    } else spSrc(t, startAt, autoplay);
+    holdArt();
     spSave(); refresh();
     if (mode === 'stream') setTimeout(report, 0);
   }
   function spNext(auto) {
     const n = SP.q.length; if (!n) return;
+    if (auto && SP.order === 'repeat-track') { audio.currentTime = 0; playIt(); return; }
     let j;
-    if (auto && SP.order === 'repeat-track') j = SP.i;
-    else if (SP.order === 'shuffle') j = n > 1 ? (SP.i + 1 + Math.floor(Math.random() * (n - 1))) % n : 0;
+    if (SP.order === 'shuffle') { j = peekNext(); SP.shuf = -1; if (j < 0) j = 0; }
     else { j = SP.i + 1; if (j >= n) { if (auto && SP.order !== 'repeat-playlist') { audio.pause(); return; } j = 0; } }
     spLoad(j);
   }
@@ -466,16 +497,39 @@ let token = '';
   function spToggle() {
     if (!spCur()) { if (SP.q.length) spLoad(0); return; }
     if (!audio.src) { spSrc(spCur(), SP.seekTo, true); return; }
-    if (audio.paused) audio.play().catch(() => {}); else audio.pause();
+    if (audio.paused) playIt(); else audio.pause();
   }
-  audio.addEventListener('loadedmetadata', () => { if (SP.seekTo > 0) { try { audio.currentTime = SP.seekTo; } catch (_) {} } SP.seekTo = 0; });
-  audio.addEventListener('playing', () => {
-    SP.errs = 0; paint(); report();
+  // iPhones only let a player start by itself (the next song) once it has played after a tap: on the first taps, both players play silence for a moment
+  const SILENT = (() => { const n = 800, b = new Uint8Array(44 + n), v = new DataView(b.buffer), w = (o, s) => [...s].forEach((c, k) => { b[o + k] = c.charCodeAt(0); });
+    w(0, 'RIFF'); v.setUint32(4, 36 + n, true); w(8, 'WAVEfmt '); v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true); v.setUint32(24, 8000, true); v.setUint32(28, 8000, true);
+    v.setUint16(32, 1, true); v.setUint16(34, 8, true); w(36, 'data'); v.setUint32(40, n, true); b.fill(128, 44);
+    return 'data:audio/wav;base64,' + btoa(String.fromCharCode(...b)); })();
+  function prime() {
+    for (const el of decks) {
+      if (el.dataset.primed || el === audio) continue;
+      el.dataset.primed = '1';
+      const silent = !el.src, m = el.muted; el.muted = true;
+      if (silent) el.src = SILENT;
+      const p = el.play();
+      const after = () => { if (!el.paused && el !== audio) el.pause(); el.muted = m; if (silent && el.src.startsWith('data:')) { el.removeAttribute('src'); el.load(); } else if (el !== audio) { try { el.currentTime = 0; } catch (_) {} } };
+      if (p && p.then) p.then(after, after); else after();
+    }
+    if (decks.every((el) => el.dataset.primed || el === audio) && !audio.paused) audio.dataset.primed = '1';
+    if (decks.every((el) => el.dataset.primed)) { document.removeEventListener('click', prime, true); document.removeEventListener('touchend', prime, true); }
+  }
+  document.addEventListener('click', prime, true); document.addEventListener('touchend', prime, true);
+  // the cover, its colours and the backdrop wait until the sound has started (they do not compete with it for the Wi-Fi)
+  let artOpen = true, artTimer = 0;
+  function holdArt() { if (mode !== 'stream') return; artOpen = false; clearTimeout(artTimer); artTimer = setTimeout(openArt, 1500); }
+  function openArt() { clearTimeout(artTimer); if (artOpen) return; artOpen = true; paint(); retheme(view()); }
+  onA('loadedmetadata', () => { if (SP.seekTo > 0 && Math.abs((audio.currentTime || 0) - SP.seekTo) > 0.75) { try { audio.currentTime = SP.seekTo; } catch (_) {} } SP.seekTo = 0; });
+  onA('playing', () => {
+    SP.errs = 0; openArt(); paint(); report(); preloadSoon();
     const t = spCur();
     if (t && !SP.np) { SP.np = true; call('/r/nowplaying', { id: t.id }).catch(() => {}); }
   });
-  audio.addEventListener('pause', () => { spSave(); paint(); report(); });
-  audio.addEventListener('seeked', () => report());
+  onA('pause', () => { spSave(); paint(); report(); });
+  onA('seeked', () => report());
   // ---- the PC shows what plays here (and can steer it): a report on every change, and every few seconds
   let repSig = '', repAt = 0;
   function reportNow(active) {
@@ -503,15 +557,15 @@ let token = '';
   async function fillIn(ids) {            // titles of songs the PC added
     try { const r = await call('/r/tracks?ids=' + ids.map(enc).join(',')); for (const t of r.tracks) for (const x of SP.q) if (x.id === t.id) Object.assign(x, t, { pc: x.pc }); spSave(); refresh(); } catch (_) {}
   }
-  audio.addEventListener('ended', () => spNext(true));
-  audio.addEventListener('error', () => {
+  onA('ended', () => spNext(true));
+  onA('error', () => {
     const t = spCur(); if (!t || mode !== 'stream' || !audio.src) return;
     if (!SP.conv) { SP.conv = true; spSrc(t, SP.lastPos || 0, true); return; }           // the phone could not play the file itself: the PC converts it
     SP.errs++;
     toast(st && st.stream === false ? 'Streaming to phones is off in Prism (Settings › Connect).' : `Can't play "${t.title}" on this phone.`, 3200);
     if (SP.errs < 3 && !(st && st.stream === false)) setTimeout(() => spNext(true), 1200);
   });
-  audio.addEventListener('timeupdate', () => {
+  onA('timeupdate', () => {
     const t = spCur(); if (!t) return;
     const p = audio.currentTime || 0, dt = p - SP.lastPos;
     if (!audio.paused && dt > 0 && dt < 1.5) SP.played += dt;                 // seeking does not count as listening
@@ -548,7 +602,7 @@ let token = '';
   const curPos = () => (mode === 'stream' ? (audio.src ? audio.currentTime || SP.seekTo || 0 : SP.seekTo || 0) : remotePos());
   const curDur = () => { const t = cur(); if (!t) return 0; if (mode === 'stream' && Number.isFinite(audio.duration) && audio.duration > 0) return audio.duration; return t.duration || 0; };
   const view = () => ({ track: cur(), coverRev: curRev(), appearance: st && st.appearance });
-  function refresh() { qSig = ''; paint(); retheme(view()); mediaMeta(); ensureLyrics(); }
+  function refresh() { qSig = ''; paint(); if (artOpen || mode !== 'stream') retheme(view()); mediaMeta(); ensureLyrics(); }
 
   function paint() {
     const s = st, t = cur(), stream = mode === 'stream';
@@ -563,7 +617,7 @@ let token = '';
     $('artist').textContent = t ? [t.artist, t.album].filter(Boolean).join(' · ') || ' ' : ' ';
     const artKey = t && t.id ? t.id + '|' + (curRev() || '') : '';
     const cov = artKey && !noArt.has(artKey) ? '/r/cover?size=600&id=' + enc(t.id) + '&r=' + enc(curRev() || '') + '&t=' + enc(token) : '';
-    if (cov !== lastCover) {
+    if (cov !== lastCover && (artOpen || mode !== 'stream')) {
       lastCover = cov; $('cover').style.backgroundImage = ''; $('fs-cover').style.backgroundImage = '';
       if (cov) { const img = new Image(); img.onload = () => { if (lastCover !== cov) return; $('cover').style.backgroundImage = $('fs-cover').style.backgroundImage = `url("${cov}")`; };
         img.onerror = () => { noArt.add(artKey); }; img.src = cov; }
@@ -653,12 +707,12 @@ let token = '';
   $('order').addEventListener('click', () => {
     const o = ORD[(ORD.indexOf(mode === 'stream' ? SP.order : st ? st.order : 'default') + 1) % ORD.length];
     toast('Order: ' + o.replace('-', ' '));
-    if (mode === 'stream') { SP.order = o; spSave(); paint(); } else cmd('order', { order: o });
+    if (mode === 'stream') { SP.order = o; SP.shuf = -1; spSave(); paint(); preloadSoon(300); } else cmd('order', { order: o });
   });
   let volT = 0;
   $('volr').addEventListener('input', () => {
     volBusy = Date.now();
-    if (mode === 'stream') { audio.volume = $('volr').value / 100; return; }
+    if (mode === 'stream') { for (const el of decks) el.volume = $('volr').value / 100; return; }
     clearTimeout(volT); volT = setTimeout(() => cmd('volume', { volume: $('volr').value / 100 }), 120);
   });
   $('volr').addEventListener('change', () => { setTimeout(() => { volBusy = 0; }, 1500); });
@@ -699,7 +753,7 @@ let token = '';
     const a = e.target.closest('[data-add]');
     if (a) {
       const t = results[+a.dataset.add];
-      if (mode === 'stream') { SP.q.push(Object.assign({}, t)); spSave(); qSig = ''; paint(); } else cmd('enqueue', { ids: [t.id] });
+      if (mode === 'stream') { SP.q.push(Object.assign({}, t)); spSave(); qSig = ''; paint(); preloadSoon(500); } else cmd('enqueue', { ids: [t.id] });
       toast('Added to the playlist'); return;
     }
     const r = e.target.closest('.row'); if (!r) return;
@@ -793,14 +847,15 @@ let token = '';
     if (VZ.g || IOS) return VZ.g;
     try {
       const AC = window.AudioContext || window.webkitAudioContext, ctx = new AC();
-      const src = ctx.createMediaElementSource(audio);
+      const srcs = decks.map((el) => ctx.createMediaElementSource(el));
       const mono = ctx.createAnalyser(); mono.fftSize = 4096; mono.smoothingTimeConstant = 0.7; mono.minDecibels = -100; mono.maxDecibels = -10;
       const scope = ctx.createAnalyser(); scope.fftSize = 2048; scope.smoothingTimeConstant = 0;
       const split = ctx.createChannelSplitter(2), aL = ctx.createAnalyser(), aR = ctx.createAnalyser();
       aL.fftSize = aR.fftSize = 1024; aL.smoothingTimeConstant = aR.smoothingTimeConstant = 0;
-      src.connect(ctx.destination); src.connect(mono); src.connect(scope); src.connect(split); split.connect(aL, 0); split.connect(aR, 1);
+      for (const src of srcs) { src.connect(ctx.destination); src.connect(mono); src.connect(scope); src.connect(split); }
+      split.connect(aL, 0); split.connect(aR, 1);
       VZ.g = { ctx, mono, scope, aL, aR, fb: new Float32Array(mono.frequencyBinCount), tb: new Float32Array(2048), lb: new Float32Array(1024), rb: new Float32Array(1024) };
-      audio.addEventListener('play', () => { if (ctx.state !== 'running') ctx.resume().catch(() => {}); });
+      onA('play', () => { if (ctx.state !== 'running') ctx.resume().catch(() => {}); });
       if (ctx.state !== 'running') ctx.resume().catch(() => {});
     } catch (_) { VZ.g = null; }
     return VZ.g;
@@ -870,13 +925,13 @@ let token = '';
       for (const c of st.phoneCmds || []) phoneCmd(c);
       if (mode === 'stream' && spCur() && isPlaying() && Date.now() - repAt > 5000) report();
       if (mode === 'stream' && st.stream === false) { toast('Streaming to phones was switched off in Prism.', 3200); setMode('remote'); }
-      paint(); retheme(view()); mediaMeta(); ensureLyrics(); fsFollow();
+      paint(); if (artOpen || mode !== 'stream') retheme(view()); mediaMeta(); ensureLyrics(); fsFollow();
     } catch (e) { if (token && mode === 'remote') { $('warn').hidden = false; $('warn').textContent = 'Lost the connection to Prism. Retrying…'; } }
     timer = setTimeout(poll, document.hidden ? 5000 : 1000);      // (stream mode too: the PC window can steer this phone)
   }
   setInterval(tick, 250);
-  audio.addEventListener('loadedmetadata', () => { paint(); fsFollow(); });
-  audio.addEventListener('play', () => { paint(); fsFollow(); });
+  onA('loadedmetadata', () => { paint(); fsFollow(); });
+  onA('play', () => { paint(); fsFollow(); });
   document.addEventListener('visibilitychange', () => { if (!document.hidden) poll(); });
   function start() {
     $('login').hidden = true; $('app').hidden = false;
@@ -885,7 +940,7 @@ let token = '';
     refresh(); poll();
   }
   if (token) start(); else showLogin();
-  window.__prism = { SP, setMode, get mode() { return mode; }, LY, audio, VZ };      // (tests)
+  window.__prism = { SP, setMode, get mode() { return mode; }, LY, get audio() { return audio; }, VZ, load: (i, o) => spLoad(i, o) };      // (tests)
 })();
 </script>
 </body>
