@@ -65,6 +65,9 @@
   #modes button { flex: 1; padding: 8px 6px; border-radius: 9px; font-weight: 700; font-size: 14px; color: var(--dim); transition: background-color .2s, color .2s; }
   #modes button.on { background: var(--accent); color: var(--on-accent); }
   #modehint { color: var(--dim); font-size: 12px; font-weight: 600; margin-top: -6px; text-align: center; }
+  #sq { width: 100%; display: flex; align-items: center; gap: 8px; margin-top: -4px; font-size: 11.5px; color: var(--dim); font-weight: 600; }
+  #qsel { flex: 0 0 auto; padding: 4px 6px; border-radius: 8px; border: 1px solid var(--border); background: var(--panel2); color: var(--fg); font: inherit; font-size: 11.5px; }
+  #sinfo { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; text-align: right; font-variant-numeric: tabular-nums; }
   /* the cover, with the lyrics over it exactly as in the Prism window (darkened, blurred cover + shade + lines) */
   #cover-wrap { position: relative; width: min(76vw, 420px, 34dvh); aspect-ratio: 1; border-radius: 14px; overflow: hidden; background: var(--panel2); box-shadow: 0 18px 50px rgba(0,0,0,.45); transition: width .35s ease; }
   #cover { position: absolute; inset: 0; background: center / cover no-repeat; transition: filter .45s ease, transform .45s ease; }
@@ -184,7 +187,7 @@
     #left.panel { background: none; border: 0; box-shadow: none; }
     #cover-wrap, #cover-wrap.lyr-on { grid-column: 1; grid-row: 1 / -1; width: var(--cv); align-self: center; justify-self: center; }
     #warn { grid-column: 2; border-radius: 12px; }
-    #modes, #modehint, #meta, .bar, #ctl, #vol { grid-column: 2; }
+    #modes, #modehint, #sq, #meta, .bar, #ctl, #vol { grid-column: 2; }
     #meta { text-align: left; } #modehint { text-align: left; margin-top: 0; }
     #ctl { justify-content: flex-start; gap: 10px; } #ctl button { width: 48px; height: 48px; } #ctl #play { width: 62px; height: 62px; }
     #right { grid-column: 2; min-height: 0; }
@@ -227,6 +230,7 @@
     <div id="now">
       <div id="modes" role="tablist" aria-label="Where the music plays"><button data-mode="remote" role="tab">Remote</button><button data-mode="stream" role="tab">Stream</button></div>
       <div id="modehint"></div>
+      <div id="sq" hidden><select id="qsel" aria-label="Stream quality" title="Quality: Auto picks the best the Wi-Fi carries"><option value="auto">Auto</option><option value="lossless">Lossless</option><option value="320">MP3 320</option><option value="192">MP3 192</option><option value="128">MP3 128</option></select><span id="sinfo"></span></div>
       <div id="cover-wrap">
         <div id="cover" role="img" aria-label="Album cover"></div>
         <div id="cover-shade"></div>
@@ -368,7 +372,7 @@ async function retheme(s) {
   const th = buildTheme(pal, { mode: ap.colors === 'super' ? 'vivid' : ap.colors, boost: ap.colors === 'super', look: lookFor(ap.look, pal, ap.autoLight), blur: ap.blur });
   applyTheme(th, ap);
   const bright = th.backdrop && th.backdrop.max != null ? th.backdrop.max : 0.55;
-  setBackdrop(`/r/backdrop?id=${encodeURIComponent(t.id)}&mode=window&amount=${ap.blurAmount}&sat=1.5&b=${Math.round(Math.min(1, bright) * 100) / 100}&r=${encodeURIComponent(s.coverRev || '')}&t=${encodeURIComponent(token)}`);
+  setBackdrop(`/r/backdrop?id=${encodeURIComponent(t.id)}&mode=window&small=1&amount=${ap.blurAmount}&sat=1.5&b=${Math.round(Math.min(1, bright) * 100) / 100}&r=${encodeURIComponent(s.coverRev || '')}&t=${encodeURIComponent(token)}`);
 }
 applyTheme(defaultTheme('flat', 'off'), null);
 
@@ -476,22 +480,70 @@ let token = '';
   })();
   const VOL_OK = (() => { try { const a = document.createElement('audio'); a.volume = 0.5; return Math.abs(a.volume - 0.5) < 0.01; } catch (_) { return false; } })();   // iPhones: only the hardware buttons
   // q: [{id, title, artist, album, duration, rev, pc}] (pc: the song's place in the PC playlist it came from), i: the one that plays, shuf: the next one in shuffle
-  const SP = { q: [], i: -1, order: 'default', started: 0, played: 0, counted: false, lastPos: 0, conv: false, errs: 0, np: false, seekTo: 0, shuf: -1 };
+  const SP = { q: [], i: -1, order: 'default', started: 0, played: 0, counted: false, lastPos: 0, conv: false, errs: 0, np: false, seekTo: 0, shuf: -1, lv: 0, stalls: [], switchedAt: 0 };
   try { const sv = JSON.parse(LS.get('prismStream') || 'null'); if (sv && Array.isArray(sv.q)) Object.assign(SP, { q: sv.q.slice(0, 2000), i: Number.isInteger(sv.i) ? sv.i : -1, order: sv.order || 'default', seekTo: Number(sv.pos) || 0 }); } catch (_) {}
   let saveAt = 0;
   const spSave = () => { saveAt = Date.now(); LS.set('prismStream', JSON.stringify({ q: SP.q, i: SP.i, order: SP.order, pos: audio.currentTime || SP.seekTo || 0 })); };
   const spCur = () => SP.q[SP.i] || null;
-  const srcOf = (t, conv, mid) => `/r/audio?id=${enc(t.id)}&can=${CAN}&orig=${conv ? 0 : 1}${mid ? '&mid=1' : ''}&t=${enc(token)}`;
+  // ---- quality: lossless (the file itself, or the WAV the PC makes) or a constant-bitrate MP3 for slow Wi-Fi (320 / 192 / 128 kbit/s)
+  const LV = ['lossless', 320, 192, 128];
+  const QUAL = () => { const v = LS.get('prismQuality'); return ['auto', 'lossless', '320', '192', '128'].includes(v) ? v : 'auto'; };
+  const lossyOk = () => !!(st && st.lossy);
+  /** what a song costs at a level (kbit/s): the file itself when this phone plays it, otherwise the WAV made on the PC */
+  const costOf = (t, lv) => (lv > 0 ? LV[lv] : (t && t.k && CAN.split(',').includes(t.k) ? t.kbps : t && t.wk) || 1411);
+  // the link: measured by a quick download (/r/probe) and then by how fast the songs arrive; remembered between visits
+  const NET = { kbps: Number(LS.get('prismLink')) || 0, at: 0, probing: false, lastE: -1, lastT: 0 };
+  async function probe(force) {
+    if (NET.probing || (mode !== 'stream' && !force)) return; NET.probing = true;
+    try {
+      const n = !NET.kbps || NET.kbps < 3000 ? 98304 : 262144, t0 = performance.now();      // small: it must not hold up the music
+      const r = await fetch(`/r/probe?n=${n}&x=${Date.now()}`, { headers: { Authorization: 'Bearer ' + token }, cache: 'no-store' });
+      const b = await r.arrayBuffer(), ms = performance.now() - t0;
+      if (b.byteLength >= n * 0.9 && ms > 0) {
+        let k = (b.byteLength * 8) / ms;
+        if (k > 2500 && n < 262144) {                 // fast: a small download mostly measures the delay, measure again with more
+          const t1 = performance.now(), r2 = await fetch(`/r/probe?n=524288&x=${Date.now()}`, { headers: { Authorization: 'Bearer ' + token }, cache: 'no-store' });
+          const b2 = await r2.arrayBuffer(), ms2 = performance.now() - t1;
+          if (b2.byteLength >= 470000 && ms2 > 0) k = Math.max(k, (b2.byteLength * 8) / ms2);
+        }
+        netSample(k, true); lighterNow();
+      }
+    } catch (_) { /* keep the last estimate */ } finally { NET.probing = false; }
+  }
+  function netSample(kbps, strong) {
+    if (!(kbps > 0)) return;
+    if (!strong && NET.kbps && kbps > NET.kbps) return;         // a song arriving is only ever a sign the link is slower, never faster
+    NET.kbps = NET.kbps ? Math.round(NET.kbps * (strong ? 0.4 : 0.7) + kbps * (strong ? 0.6 : 0.3)) : Math.round(kbps);
+    NET.at = Date.now(); LS.set('prismLink', String(NET.kbps));
+  }
+  /** Auto, as soon as the link is known: the song that plays is too heavy for it -> the lighter level now, before it stalls */
+  function lighterNow() {
+    const t = spCur(); if (!t || QUAL() !== 'auto' || !lossyOk() || !audio.src) return;
+    const want = levelFor(t), d = Number.isFinite(audio.duration) ? audio.duration : t.duration || 0;
+    if (want > SP.lv && !(d > 0 && bufEnd(audio) >= d - 0.5)) switchLevel(want, `Slow Wi-Fi: lighter quality (${LV[want]} kbit/s) so the music keeps going`);
+  }
+  /** the level for a song: the setting, or (Auto) the best one the link carries with room to spare */
+  function levelFor(t) {
+    const qv = QUAL();
+    if (qv === 'lossless' || !lossyOk()) return 0;
+    if (qv !== 'auto') return LV.indexOf(Number(qv));
+    if (!NET.kbps) return 0;
+    for (let lv = 0; lv < LV.length; lv++) if (costOf(t, lv) <= NET.kbps * 0.65) return lv;
+    return LV.length - 1;
+  }
+  const srcOf = (t, conv, mid, lv) => `/r/audio?id=${enc(t.id)}&can=${CAN}&orig=${conv ? 0 : 1}${mid ? '&mid=1' : ''}${lv > 0 ? '&q=' + LV[lv] : ''}&t=${enc(token)}`;
   const playIt = () => { const p = audio.play(); if (p && p.catch) p.catch((e) => { if (e && e.name === 'NotAllowedError') toast('Tap play to start.'); }); };
   function spSrc(t, at, autoplay) {
     SP.seekTo = at || 0;
     // "#t=": the browser asks for that second straight away (no load-then-seek round trip)
-    audio.src = srcOf(t, SP.conv, at > 1) + (at > 0.05 ? `#t=${at.toFixed(2)}` : '');
+    // starting mid-song: a FLAC is reached faster as the PC's WAV, but only when the link carries it easily
+    const mid = at > 1 && SP.lv === 0 && NET.kbps > 2 * ((t && t.wk) || 1411);
+    audio.src = srcOf(t, SP.conv, mid, SP.lv) + (at > 0.05 ? `#t=${at.toFixed(2)}` : '');
     audio.load();
     if (autoplay) playIt();
   }
   // ---- the next song, loading in the other player
-  const PRE = { el: null, id: '' };
+  const PRE = { el: null, id: '', lv: 0 };
   let preTimer = 0;
   function peekNext() {
     const n = SP.q.length; if (!n || SP.order === 'repeat-track') return -1;
@@ -502,16 +554,23 @@ let token = '';
     clearTimeout(preTimer);
     if (mode !== 'stream') return;
     const t = SP.q[peekNext()];
-    if (!t || t.id === (spCur() || {}).id || (PRE.el && PRE.id === t.id)) return;
+    if (!t || t.id === (spCur() || {}).id) return;
+    const lv = levelFor(t);
+    if (PRE.el && PRE.id === t.id && PRE.lv === lv) return;
     const el = other();
-    el.src = srcOf(t, false); el.load(); el.volume = audio.volume;
-    PRE.el = el; PRE.id = t.id;
+    el.src = srcOf(t, false, false, lv); el.load(); el.volume = audio.volume;
+    PRE.el = el; PRE.id = t.id; PRE.lv = lv;
   }
-  const preloadSoon = (ms = 2500) => { clearTimeout(preTimer); preTimer = setTimeout(preload, ms); };     // after the song that starts has its own head start
+  // the next song loads only once this one is completely in (it never takes bandwidth from the song that plays); the check runs every second
+  const preloadSoon = () => {};
   function spLoad(i, { startAt = 0, autoplay = true } = {}) {
     const t = SP.q[i]; if (!t) return;
-    Object.assign(SP, { i, conv: false, counted: false, played: 0, lastPos: startAt, np: false, started: Math.floor(Date.now() / 1000) });
-    if (PRE.el && PRE.id === t.id && startAt < 0.05 && !PRE.el.error && PRE.el.readyState >= 1) {
+    Object.assign(SP, { i, conv: false, counted: false, played: 0, lastPos: startAt, np: false, started: Math.floor(Date.now() / 1000), stalls: [], switchedAt: 0, loadAt: Date.now() });
+    // the next song already loading: play it at the level it loads at (unless the quality setting has changed since)
+    const pre = PRE.el && PRE.id === t.id && startAt < 0.05 && !PRE.el.error && PRE.el.readyState >= 1 && (QUAL() === 'auto' || PRE.lv === levelFor(t));
+    SP.lv = pre ? PRE.lv : levelFor(t);
+    if (!pre && PRE.el) { const el = PRE.el; PRE.el = null; PRE.id = ''; if (el !== audio) { el.removeAttribute('src'); el.load(); } }     // not used: stop its download at once
+    if (pre) {
       const old = audio; audio = PRE.el; PRE.el = null; PRE.id = '';            // it is already loading (or loaded): play that player
       old.pause(); old.removeAttribute('src'); old.load();
       SP.seekTo = 0; if (audio.currentTime) audio.currentTime = 0;
@@ -560,16 +619,70 @@ let token = '';
   document.addEventListener('click', prime, true); document.addEventListener('touchend', prime, true);
   // the cover, its colours and the backdrop wait until the sound has started (they do not compete with it for the Wi-Fi)
   let artOpen = true, artTimer = 0;
-  function holdArt() { if (mode !== 'stream') return; artOpen = false; clearTimeout(artTimer); artTimer = setTimeout(openArt, 1500); }
+  function holdArt() { if (mode !== 'stream') return; artOpen = false; clearTimeout(artTimer); artTimer = setTimeout(openArt, 10000); }
   function openArt() { clearTimeout(artTimer); if (artOpen) return; artOpen = true; paint(); retheme(view()); }
+  const bufEnd = (a) => { const ct = a.currentTime || 0, b = a.buffered; for (let k = 0; k < b.length; k++) if (b.start(k) <= ct + 0.25 && b.end(k) >= ct) return b.end(k); return ct; };
+  /** the same song, from the same second, at another level (the music stops only for a moment) */
+  function switchLevel(lv, why) {
+    const t = spCur(); if (!t || lv === SP.lv) return;
+    const at = audio.currentTime || 0, was = !audio.paused;
+    SP.lv = lv; SP.switchedAt = Date.now(); SP.loadAt = Date.now(); SP.stalls = [];
+    spSrc(t, at, was);
+    if (why) toast(why, 2600);
+    paint();
+  }
+  // a real stall: the music had started and was not just (re)loading (the first seconds after a start, a jump or a switch are not counted)
+  const warm = () => Date.now() - (SP.loadAt || 0) < 6000;
+  onA('waiting', () => { if (mode === 'stream' && !audio.seeking && !warm() && (audio.currentTime || 0) > 0.3) SP.stalls.push(Date.now()); });
+  onA('seeking', () => { SP.loadAt = Date.now(); });
+  setInterval(() => {
+    if (mode !== 'stream' || !audio.src) return;
+    const t = spCur(); if (!t) return;
+    const d = Number.isFinite(audio.duration) && audio.duration > 0 ? audio.duration : t.duration || 0;
+    const e = bufEnd(audio), ahead = e - (audio.currentTime || 0), full = d > 0 && e >= d - 0.5, now = performance.now();
+    // the link, from how fast this song arrives: only while the browser is really downloading (not full, not far ahead), the same song at the
+    // same level, no jump (a seek moves the buffered part: that is not download speed), and never more than the probe could plausibly see
+    const same = NET.lastKey === `${t.id}|${SP.lv}|${SP.loadAt}`, dt = (now - NET.lastT) / 1000, gain = dt > 0 ? (e - NET.lastE) / dt : 0;
+    // (only while the song is short of music: the browser pauses its own download once it has plenty, so more ahead says little about the link)
+    // (only as evidence of trouble: little music in hand and it arrives barely faster than it plays; otherwise the speed check decides)
+    if (same && !full && !warm() && !audio.seeking && !audio.paused && ahead < 4 && NET.lastE >= 0 && e > NET.lastE && dt < 2.5 && gain < 1.3) netSample(gain * costOf(t, SP.lv), false);
+    NET.lastE = e; NET.lastT = now; NET.lastKey = `${t.id}|${SP.lv}|${SP.loadAt}`;
+    // Auto: the link cannot carry this song (measured slower than it, and it is stalling), or it keeps stalling -> one level lighter.
+    // Never while the song is just starting, never twice within 15 s: a switch reloads, and reloading costs a moment too.
+    SP.stalls = (SP.stalls || []).filter((x) => Date.now() - x < 30000);
+    const stuck = !warm() && audio.readyState < 3 && !audio.paused && !audio.seeking && !full && ahead < 2;
+    const tooSlow = NET.kbps && NET.kbps < costOf(t, SP.lv) * 1.1;
+    if (QUAL() === 'auto' && lossyOk() && SP.lv < LV.length - 1 && !warm() && Date.now() - (SP.switchedAt || 0) > 15000 && ((stuck && tooSlow) || SP.stalls.length >= 3)) {
+      if (NET.kbps) NET.kbps = Math.min(NET.kbps, Math.round(costOf(t, SP.lv) * 0.9));
+      switchLevel(SP.lv + 1, `Slow Wi-Fi: lighter quality (${LV[SP.lv + 1]} kbit/s) so the music keeps going`);
+    }
+    // the song is in: the next one may load now; the artwork waits until there is music in hand
+    if (full || ahead > 90) preload();
+    if (!artOpen && (full || ahead >= 10)) openArt();
+    streamInfo(t, ahead, full);
+    if (!NET.kbps || Date.now() - NET.at > 120000) probe();
+  }, 1000);
+  function streamInfo(t, ahead, full) {
+    const el = $('sinfo'); if (!el) return;
+    const mb = (k) => (k >= 100000 ? Math.round(k / 1000) + ' Mb/s' : k >= 1000 ? (k / 1000).toFixed(1) + ' Mb/s' : Math.round(k) + ' kb/s');
+    const what = SP.lv > 0 ? `MP3 ${LV[SP.lv]}` : `${t.k && CAN.split(',').includes(t.k) ? t.k.toUpperCase() : 'Lossless'} ${mb(costOf(t, SP.lv))}`;
+    el.textContent = what + (NET.kbps ? ` · Wi-Fi ${mb(NET.kbps)}` : '') + ` · ${full ? 'loaded' : Math.max(0, Math.round(ahead)) + ' s'}`;
+    el.title = `${what}${NET.kbps ? ', Wi-Fi about ' + mb(NET.kbps) : ''}, ${full ? 'the whole song is loaded' : Math.round(ahead) + ' s of music ready'}`;
+  }
   onA('loadedmetadata', () => { if (SP.seekTo > 0 && Math.abs((audio.currentTime || 0) - SP.seekTo) > 0.75) { try { audio.currentTime = SP.seekTo; } catch (_) {} } SP.seekTo = 0; });
   onA('playing', () => {
-    SP.errs = 0; openArt(); paint(); report(); preloadSoon();
+    SP.errs = 0; paint(); report();
     const t = spCur();
     if (t && !SP.np) { SP.np = true; call('/r/nowplaying', { id: t.id }).catch(() => {}); }
   });
   onA('pause', () => { spSave(); paint(); report(); });
   onA('playing', () => hostState());
+  $('qsel').value = QUAL();
+  $('qsel').addEventListener('change', () => {
+    LS.set('prismQuality', $('qsel').value);
+    const t = spCur(); if (mode === 'stream' && t) switchLevel(levelFor(t));
+    PRE.el = null; PRE.id = '';
+  });
   onA('seeked', () => report());
   // ---- the PC shows what plays here (and can steer it): a report on every change, and every few seconds
   let repSig = '', repAt = 0;
@@ -650,6 +763,8 @@ let token = '';
     document.querySelectorAll('#modes button').forEach((b) => { b.classList.toggle('on', b.dataset.mode === mode); b.setAttribute('aria-selected', String(b.dataset.mode === mode)); });
     $('modes').hidden = !!(s && s.stream === false && !stream);
     $('modehint').textContent = stream ? 'Playing on this phone, streamed from your PC' : 'Controlling Prism on your PC';
+    $('sq').hidden = !stream; $('modehint').hidden = stream;          // (in Stream mode the quality line says it all)
+    if (!lossyOk()) $('qsel').querySelectorAll('option').forEach((o) => { o.disabled = !['auto', 'lossless'].includes(o.value); });
     let warn = '';
     if (!stream && s && !s.windows) warn = 'The Prism window is closed: open it on the PC to control playback.';
     if (!stream && s && s.control === false) warn = 'This remote can only watch (Settings › Connect in Prism).';
@@ -733,6 +848,7 @@ let token = '';
       if (st && st.stream === false) { toast('Streaming to phones is off in Prism (Settings › Connect).', 3200); return; }
       const s = st, was = !!(s && s.track && s.playing), at = remotePos();
       mode = 'stream'; LS.set('prismMode', mode);
+      if (!NET.kbps) probe();
       if (s && s.track) {
         let q = s.queue.map((x, k) => Object.assign({}, x, { pc: s.queueStart + k })), i = s.index - s.queueStart;
         if (!(i >= 0 && i < q.length && q[i].id === s.track.id)) { q = [Object.assign({ rev: s.coverRev }, s.track, s.index >= 0 ? { pc: s.index } : {})]; i = 0; }
@@ -864,7 +980,7 @@ let token = '';
     fsOpen = !!open; $('fs').hidden = !fsOpen;
     if (fsOpen) {
       const t = cur(), ap = (st && st.appearance) || {};
-      $('fs').querySelector('.fs-bg').style.backgroundImage = t && !noArt.has(t.id + '|' + (curRev() || '')) ? `url("/r/backdrop?id=${enc(t.id)}&mode=full&amount=${ap.blurAmount == null ? 1 : ap.blurAmount}&sat=1.2&b=0.62&r=${enc(curRev() || '')}&t=${enc(token)}")` : '';
+      $('fs').querySelector('.fs-bg').style.backgroundImage = t && !noArt.has(t.id + '|' + (curRev() || '')) ? `url("/r/backdrop?id=${enc(t.id)}&mode=full&small=1&amount=${ap.blurAmount == null ? 1 : ap.blurAmount}&sat=1.2&b=0.62&r=${enc(curRev() || '')}&t=${enc(token)}")` : '';
       views[1].idx = -2;
     }
     ensureLyrics();
@@ -983,13 +1099,15 @@ let token = '';
     clearTimeout(timer);
     if (!token) return;
     try {
-      st = await call('/r/state'); stAt = Date.now();
+      const prev = st;
+      st = await call('/r/state' + (prev && prev.qv ? '?qv=' + enc(prev.qv) : '')); stAt = Date.now();
+      if (st.queue == null) st.queue = prev && prev.queue ? prev.queue : [];
       for (const c of st.phoneCmds || []) phoneCmd(c);
       if (mode === 'stream' && spCur() && isPlaying() && Date.now() - repAt > 5000) report();
       if (mode === 'stream' && st.stream === false) { toast('Streaming to phones was switched off in Prism.', 3200); setMode('remote'); }
       paint(); if (artOpen || mode !== 'stream') retheme(view()); mediaMeta(); ensureLyrics(); fsFollow();
     } catch (e) { if (token && mode === 'remote') { $('warn').hidden = false; $('warn').textContent = 'Lost the connection to Prism. Retrying…'; } }
-    timer = setTimeout(poll, document.hidden ? 5000 : 1000);      // (stream mode too: the PC window can steer this phone)
+    timer = setTimeout(poll, document.hidden ? 5000 : mode === 'stream' ? 1500 : 1000);      // (stream mode too: the PC window can steer this phone)
   }
   setInterval(tick, 250);
   onA('loadedmetadata', () => { paint(); fsFollow(); });
@@ -999,6 +1117,8 @@ let token = '';
     $('login').hidden = true; $('app').hidden = false;
     setLyrics(lyrOn);
     if (mode === 'stream' && spCur()) spSrc(spCur(), SP.seekTo, false);         // back where it was, paused (a phone only starts sound after a tap)
+    if (mode === 'stream' && SP.q.some((x) => !x.wk)) fillIn(SP.q.filter((x) => !x.wk).map((x) => x.id).slice(0, 500));   // lists saved by older versions: what each song costs
+    setTimeout(() => probe(true), 1500);         // the link, measured early (ready when Stream is switched on)
     refresh(); poll();
   }
   if (token) start(); else showLogin();

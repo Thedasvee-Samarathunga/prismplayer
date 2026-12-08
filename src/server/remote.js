@@ -54,7 +54,20 @@ const PHONE_CMDS = new Set(['playpause', 'play', 'pause', 'next', 'prev', 'seek'
 const PHONE_GONE_MS = 90 * 1000;                 // a streaming phone that has not been heard of for this long has stopped (closed, out of range)
 const tokKey = (t) => crypto.createHash('sha256').update(t).digest('hex');
 /** the phone's view of a song (rev: changes when the file does, for the cover colours) */
-const brief = (t) => ({ id: t.id, title: t.title || '', artist: t.artist || t.albumArtist || '', album: t.album || '', duration: t.duration || 0, rev: `${t.mtime || 0}` });
+const ALL_CODECS = new Set(['mp3', 'aac', 'alac', 'flac', 'vorbis', 'opus', 'wav']);
+/** the kbps of the lossless stream: the file itself (k: its codec, if a phone can play it as it is) or the WAV made on the PC (wk) */
+function streamInfo(t) {
+  const k = phoneCodec(t, ALL_CODECS), dur = t.duration || 0;
+  const kbps = t.bitrate > 0 ? t.bitrate : t.size && dur ? Math.round((t.size * 8) / dur / 1000) : 1411;
+  const isDsd = (t.codecName || '').startsWith('dsd_');
+  let rate = isDsd ? 88200 : t.sampleRate || 44100; if (rate > 96000) rate = rate % 44100 === 0 ? 88200 : 96000;
+  const bits = !isDsd && t.bits > 0 && t.bits <= 16 ? 16 : 24;
+  return { k, kbps, wk: Math.round((rate * Math.min(2, t.channels || 2) * bits) / 1000) };
+}
+/** the phone's view of a song (rev: changes when the file does, for the cover colours; k / kbps / wk: what streaming it costs) */
+const brief = (t) => Object.assign({ id: t.id, title: t.title || '', artist: t.artist || t.albumArtist || '', album: t.album || '', duration: t.duration || 0, rev: `${t.mtime || 0}` }, streamInfo(t));
+const LOSSY = new Set([320, 192, 128]);
+const PROBE = crypto.randomBytes(1024 * 1024);       // incompressible bytes for the phone's speed check
 const COMMANDS = new Set(['playpause', 'play', 'pause', 'next', 'prev', 'stop', 'seek', 'volume', 'mute', 'order', 'playIndex', 'playTracks', 'enqueue', 'handoff']);
 
 /** 'scrypt$<salt hex>$<hash hex>' for a password */
@@ -98,6 +111,7 @@ class RemoteService {
     this.seq = 0;
     this.phone = null; this.phoneTimer = 0; this.phoneCmds = [];   // the phone that plays in Stream mode (the window shows what it plays)
     this.vizSubs = new Set();                                       // phones showing a visualiser in Remote mode (the window sends its analysis)
+    this.lossyOk = null;                                            // can ffmpeg make the MP3 stream (asked once)
   }
   cfg() { return Object.assign({ enabled: false, port: 17614, passHash: '', control: true, stream: true }, this.o.getSettings().remote || {}); }
 
@@ -105,6 +119,7 @@ class RemoteService {
   async apply() {
     const c = this.cfg();
     const want = c.enabled && c.passHash ? Math.max(1024, Math.min(65535, Number(c.port) || 17614)) : 0;
+    if (this.lossyOk == null && this.o.lossy) { this.lossyOk = false; Promise.resolve(this.o.lossy()).then((v) => { this.lossyOk = !!v; }, () => {}); }
     if (want === this.port && this.server) return this.info();
     await this.stop();
     if (!want) { this.error = c.enabled && !c.passHash ? 'Set a password first.' : ''; return this.info(); }
@@ -142,8 +157,10 @@ class RemoteService {
       // a window of the playlist around the song that plays (queueStart = where it starts in the playlist; index counts from the playlist's top)
       queue: (Array.isArray(st.queue) ? st.queue : []).slice(0, QUEUE_MAX).map((q) => ({ id: String(q.id || ''), title: String(q.title || ''), artist: String(q.artist || ''), duration: Number(q.duration) || 0 })),
       queueStart: Number.isInteger(st.queueStart) && st.queueStart > 0 ? st.queueStart : 0,
+      qv: '',
       seq: ++this.seq,
     };
+    this.state.qv = crypto.createHash('sha1').update(`${this.state.playlist}|${this.state.queueStart}|${this.state.queue.map((x) => x.id + x.title).join(',')}`).digest('base64url').slice(0, 12);
   }
   /** the window's event stream (GET /api/remote/events on the main server) */
   addWindow(res) {
@@ -245,9 +262,13 @@ class RemoteService {
         const phoneCmds = mine ? this.phoneCmds.splice(0) : [];
         const pos = s.playing ? s.position + (Date.now() - s.at) / 1000 : s.position;
         const t = s.track && this.o.library.get(s.track.id);
-        const queue = s.queue.map((x) => { const lt = this.o.library.get(x.id); return lt ? Object.assign(brief(lt), { title: x.title || lt.title || '', artist: x.artist }) : x; });
+        // the playlist only when it changed since the phone's last look (qv): a long playlist every second is a lot for a slow Wi-Fi
+        const same = q.get('qv') && q.get('qv') === s.qv;
+        const queue = same ? null : s.queue.map((x) => { const lt = this.o.library.get(x.id); return lt ? Object.assign(brief(lt), { title: x.title || lt.title || '', artist: x.artist }) : x; });
+        if (this.lossyOk == null && this.o.lossy) { this.lossyOk = false; Promise.resolve(this.o.lossy()).then((v) => { this.lossyOk = !!v; }, () => {}); }
         return send(res, 200, Object.assign({}, s, { queue, position: s.track ? Math.min(pos, s.track.duration || pos) : 0, windows: this.ui.size, control: c.control !== false,
-          stream: c.stream !== false, appearance: lookOf(this.o.getSettings()), coverRev: t ? `${t.mtime || 0}` : '', phoneCmds }));
+          stream: c.stream !== false, lossy: !!this.lossyOk, appearance: lookOf(this.o.getSettings()), coverRev: t ? `${t.mtime || 0}` : '', phoneCmds,
+          track: s.track && t ? Object.assign({}, s.track, streamInfo(t)) : s.track }));
       }
       case '/r/cmd': {
         if (req.method !== 'POST') return send(res, 405, { error: 'POST only' });
@@ -309,6 +330,11 @@ class RemoteService {
         if (!this.o.lyrics) return send(res, 200, { found: false });
         return send(res, 200, await this.o.lyrics(t, { refresh: q.get('refresh') === '1' }));
       }
+      case '/r/probe': {                           // the phone's speed check: up to 1 MB of bytes that cannot be compressed
+        const n = Math.max(1, Math.min(PROBE.length, Number(q.get('n')) || 262144));
+        res.writeHead(200, { 'Content-Type': 'application/octet-stream', 'Content-Length': n, 'Cache-Control': 'no-store' });
+        return res.end(PROBE.subarray(0, n));
+      }
       case '/r/tracks': {                          // songs by id (stream mode fills in what it needs to play them)
         const ids = String(q.get('ids') || '').split(',').filter(Boolean).slice(0, 500);
         return send(res, 200, { tracks: ids.map((id) => this.o.library.get(id)).filter(Boolean).map(brief) });
@@ -322,6 +348,8 @@ class RemoteService {
         if (this.phone && this.phone.key === tokKey(this._raw(req, q))) this._phoneAlive();    // still streaming (its timers may sleep while the screen is off)
         // starting in the middle (switching to Stream, resuming): a FLAC / ALAC file makes the phone search for the place with several requests,
         // the WAV made on the PC jumps there with one (lossless all the same), so that song comes as the WAV
+        const kbps = Number(q.get('q'));
+        if (LOSSY.has(kbps) && this.lossyOk) return this.o.audio(req, res, t, false, kbps);        // slow network: a constant-bitrate MP3
         const k = q.get('orig') !== '0' ? phoneCodec(t, can) : '';
         return this.o.audio(req, res, t, !!k && !(q.get('mid') === '1' && (k === 'flac' || k === 'alac')));
       }
@@ -381,4 +409,4 @@ function body(req, max = 256 * 1024) {
   });
 }
 
-module.exports = { RemoteService, hashPassword, checkPassword, lanAddresses, phoneCodec, lookOf };
+module.exports = { RemoteService, hashPassword, checkPassword, lanAddresses, phoneCodec, lookOf, streamInfo };

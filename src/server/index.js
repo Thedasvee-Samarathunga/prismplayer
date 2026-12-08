@@ -259,6 +259,37 @@ async function startServer(opts) {
     });
   }
 
+  // The phone's slow-network stream: a virtual constant-bitrate MP3 of a known length (duration x kbps x 125 bytes). A Range request at byte B
+  // starts ffmpeg at B / (kbps x 125) s, so the phone seeks it like a file. Short output is padded, long output cut, to the promised length.
+  async function serveMp3(req, res, track, kbps) {
+    if (!fs.existsSync(track.path)) return sendErr(res, 404, 'file not found');
+    const bps = kbps * 125, total = Math.max(1, Math.ceil((track.duration || 0) * bps));
+    const range = parseRange(req.headers.range, total);
+    if (range && range.invalid) { res.writeHead(416, { 'Content-Range': `bytes */${total}` }); return res.end(); }
+    const start = range ? range.start : 0, end = range ? range.end : total - 1;
+    const headers = { 'Content-Type': 'audio/mpeg', 'Accept-Ranges': 'bytes', 'Cache-Control': 'no-store', 'Content-Length': end - start + 1 };
+    if (range) { headers['Content-Range'] = `bytes ${start}-${end}/${total}`; res.writeHead(206, headers); } else res.writeHead(200, headers);
+    if (req.method === 'HEAD') return res.end();
+    let remaining = end - start + 1, sent = 0, stderr = '';
+    const proc = ff.spawnMp3(track.path, kbps, ff.mp3Rate(track), start / bps, track.cue ? { start: track.cueStart, end: track.cueEnd } : null);
+    proc.stderr.on('data', (d) => { if (stderr.length < 2000) stderr += d; });
+    res.on('close', () => { try { proc.kill(); } catch (_) { /* ignore */ } });
+    proc.stdout.on('data', (chunk) => {
+      if (res.destroyed || remaining <= 0) return;
+      if (chunk.length > remaining) chunk = chunk.subarray(0, remaining);
+      remaining -= chunk.length; sent += chunk.length;
+      if (!res.write(chunk)) { proc.stdout.pause(); res.once('drain', () => proc.stdout.resume()); }
+      if (remaining <= 0) { try { proc.kill(); } catch (_) { /* ignore */ } }
+    });
+    proc.on('error', () => res.destroy());
+    proc.on('close', async (code) => {
+      if (res.destroyed) return;
+      if (remaining > 0 && code && sent === 0) { console.error('[mp3] ffmpeg failed:', stderr.trim().slice(0, 300)); return res.destroy(); }
+      while (remaining > 0 && !res.destroyed) { const n = Math.min(remaining, 65536); remaining -= n; if (!res.write(Buffer.alloc(n))) await new Promise((r) => res.once('drain', r)); }
+      res.end();
+    });
+  }
+
   // Virtual WAV: exact length is known up front, so the <audio> element can seek with Range requests.
   // Every request starts its own ffmpeg at the matching time offset.
   async function serveTranscoded(req, res, track, planOpts) {
@@ -378,11 +409,13 @@ async function startServer(opts) {
     palette: (t, vivid) => paletteStore.get().items[`${t.id}|${t.mtime}|${vivid ? 'v' : 's'}`] || null, backdrop: (req, res, t, q) => serveBackdrop(req, res, t, q),
     lyrics: (t, o) => lyrics.get(t, o),
     // stream mode: the file itself when the phone can play it (seekable with Range), otherwise a lossless virtual WAV (at most 96 kHz, 2 channels)
-    audio: (req, res, t, original) => (original ? serveFile(req, res, t.path, ff.MIME[path.extname(t.path).toLowerCase()] || 'application/octet-stream') : serveTranscoded(req, res, t, { maxRate: 96000 })),
+    audio: (req, res, t, original, kbps) => (kbps ? serveMp3(req, res, t, kbps)
+      : original ? serveFile(req, res, t.path, ff.MIME[path.extname(t.path).toLowerCase()] || 'application/octet-stream') : serveTranscoded(req, res, t, { maxRate: 96000 })),
+    lossy: () => ff.hasEncoder('libmp3lame'),
     played: (t, startedSec) => { const e = library.recordPlay(t.id, Date.now()); scrobbler.scrobble(t, startedSec).catch(() => {}); return e; },
     nowPlaying: (t) => { scrobbler.nowPlaying(t).catch(() => {}); } });
   remote.apply().catch((e) => console.error('[remote]', e.message));
-  const BACKDROP_OK = (q) => ({ mode: q.get('mode') === 'full' ? 'full' : 'window', amount: parseInt(q.get('amount') || '1', 10), sat: parseFloat(q.get('sat') || '1.5'), bright: parseFloat(q.get('b') || '0.55') });
+  const BACKDROP_OK = (q) => ({ mode: q.get('mode') === 'full' ? 'full' : 'window', amount: parseInt(q.get('amount') || '1', 10), sat: parseFloat(q.get('sat') || '1.5'), bright: parseFloat(q.get('b') || '0.55'), small: q.get('small') === '1' });
   const serveBackdrop = async (req, res, track, q) => sendImage(req, res, await covers.backdrop(track, BACKDROP_OK(q), { signal: requestSignal(req, res) }), { maxAge: 604800 });
   // ---- warming: start reading the beginning of tracks that are about to be played
   async function warmTracks(ids, { rate = 0, deep = false } = {}) {

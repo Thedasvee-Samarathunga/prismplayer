@@ -338,3 +338,49 @@ test('stream mode both ways: the phone reports what it plays to the window, the 
     assert.ok(await readUntil(() => msgs().some((m) => m.cmd === 'viz' && m.on === false)));
   } finally { ctrl.abort(); await app.close(); }
 });
+
+test('slow Wi-Fi: a seekable constant-bitrate MP3 at 320 / 192 / 128, the speed check, the playlist only when it changed, what each song costs', async () => {
+  const { startServer } = require('../src/server');
+  const { streamInfo } = require('../src/server/remote');
+  assert.deepEqual(streamInfo({ path: 'a.flac', codecName: 'flac', channels: 2, bitrate: 900, sampleRate: 44100, bits: 16, duration: 10 }), { k: 'flac', kbps: 900, wk: 1411 });
+  assert.deepEqual(streamInfo({ path: 'a.wv', codecName: 'wavpack', channels: 2, bitrate: 2000, sampleRate: 192000, bits: 24, duration: 10 }), { k: '', kbps: 2000, wk: 4608 }, 'a WAV of at most 96 kHz');
+  const music = path.join(tmp('m'), 'm'); fs.mkdirSync(music, { recursive: true });
+  execFileSync('ffmpeg', ['-v', 'error', '-y', '-f', 'lavfi', '-i', 'sine=frequency=300:duration=6:sample_rate=96000', '-c:a', 'flac', '-metadata', 'title=River Glass', path.join(music, 'b.flac')]);
+  const app = await startServer({ dataDir: tmp('data'), port: 0, autoScan: false, audioHelper: null, remoteHost: '127.0.0.1' });
+  const L = (u, b, m = b ? 'POST' : 'GET') => fetch(app.url + u, { method: m, headers: { 'Content-Type': 'application/json' }, body: b ? JSON.stringify(b) : undefined }).then(async (r) => Object.assign(await r.json().catch(() => ({})), { _s: r.status }));
+  try {
+    const t = (await L('/api/library/add', { paths: [music] })).tracks[0];
+    await L('/api/settings', { remote: { enabled: true, port: 0 } }, 'PUT');
+    await L('/api/remote/password', { password: 'lantern-light' });
+    const R = 'http://127.0.0.1:' + app.remote.port;
+    const { token } = await (await fetch(R + '/r/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ password: 'lantern-light' }) })).json();
+    const get = (u, h = {}) => fetch(R + u, { headers: Object.assign({ Authorization: 'Bearer ' + token }, h) });
+    await sleep(800);
+    // the playlist comes only when it changed (qv), the songs say what they cost, the MP3 encoder is there
+    await L('/api/remote/state', { track: { id: t.id, title: 'River Glass', duration: 6 }, playing: false, position: 0, index: 0, playlist: 'P', queue: [{ id: t.id, title: 'River Glass' }] }, 'PUT');
+    const s1 = await (await get('/r/state')).json();
+    assert.equal(s1.lossy, true); assert.ok(s1.qv); assert.equal(s1.queue.length, 1);
+    assert.deepEqual([s1.queue[0].k, s1.queue[0].wk > 0, s1.track.k], ['flac', true, 'flac']);
+    assert.equal((await (await get('/r/state?qv=' + s1.qv)).json()).queue, null, 'unchanged: not sent again');
+    await L('/api/remote/state', { track: { id: t.id, title: 'River Glass', duration: 6 }, playing: false, position: 0, index: 0, playlist: 'P', queue: [{ id: t.id, title: 'River Glass' }, { id: t.id, title: 'River Glass' }] }, 'PUT');
+    assert.equal((await (await get('/r/state?qv=' + s1.qv)).json()).queue.length, 2, 'changed: sent');
+    // the MP3: exactly duration x kbps x 125 bytes, an MP3, seekable by byte
+    let r = await get(`/r/audio?id=${t.id}&q=192`);
+    const mp3 = Buffer.from(await r.arrayBuffer());
+    assert.equal(r.headers.get('content-type'), 'audio/mpeg'); assert.equal(mp3.length, Math.ceil(t.duration * 192 * 125));
+    const f = path.join(tmp('o'), 'x.mp3'); fs.writeFileSync(f, mp3);
+    const probe = execFileSync('ffprobe', ['-v', 'error', '-show_entries', 'stream=codec_name,bit_rate', '-of', 'csv=p=0', f]).toString().trim();
+    assert.match(probe, /^mp3,192000/);
+    r = await get(`/r/audio?id=${t.id}&q=128`, { Range: 'bytes=48000-63999' });
+    assert.equal(r.status, 206); assert.equal(r.headers.get('content-range'), `bytes 48000-63999/${Math.ceil(t.duration * 16000)}`); assert.equal((await r.arrayBuffer()).byteLength, 16000);
+    r = await get(`/r/audio?id=${t.id}&q=999&can=flac`); assert.equal(r.headers.get('content-type'), 'audio/flac', 'an unknown level: the file itself'); await r.arrayBuffer();
+    // the speed check: incompressible bytes, as many as asked (at most 1 MB), not cached
+    r = await get('/r/probe?n=100000'); const pb = Buffer.from(await r.arrayBuffer());
+    assert.equal(pb.length, 100000); assert.equal(r.headers.get('cache-control'), 'no-store');
+    assert.ok(require('zlib').gzipSync(pb).length > 99000, 'incompressible');
+    assert.equal((await fetch(R + '/r/probe')).status, 401);
+    // a small blurred backdrop for the phone
+    const big = await fetch(`${R}/r/backdrop?id=${t.id}&mode=window&t=${token}`), small = await fetch(`${R}/r/backdrop?id=${t.id}&mode=window&small=1&t=${token}`);
+    assert.equal(big.status, small.status);
+  } finally { await app.close(); }
+});

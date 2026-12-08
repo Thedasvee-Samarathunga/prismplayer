@@ -1,3 +1,18 @@
+Prism 2.3.5: Stream mode that keeps playing on slow Wi-Fi.
+- Auto quality (the new menu next to Remote | Stream): the phone measures the Wi-Fi (a small speed check, then how the music arrives) and
+  plays each song at the best quality the link carries with room to spare: the file itself / lossless, or a constant-bitrate MP3 at
+  320, 192 or 128 kbit/s made on the PC. If a song stalls on a link too slow for it, it switches to a lighter level at the same second.
+  Lossless, MP3 320 / 192 / 128 can also be chosen by hand. The line next to it shows the format, the Wi-Fi speed and the seconds in hand.
+- The next song loads in the background only once the current one is completely in (it never takes bandwidth from the song that plays).
+  Fixed: after a jump the speed estimate went wild and the next song was fetched a second time, twice as heavy, as the first was still loading.
+- Much less traffic besides the music: the PC's playlist is sent only when it changes (it was sent in full every second: up to 60 KB/s),
+  smaller blurred backdrops for the phone, artwork only once the song has music in hand, the phone checks in every 1.5 s in Stream mode.
+- Measured through a real throttled link (all requests, audio included), 2.3.4 -> 2.3.5:
+  1.2 Mbit/s: a converted song stalled 4 times (7.8 s stuck in 25 s) -> no stalls; 0.6 Mbit/s: no stalls at MP3 128; the next song starts in
+  about 0.15 s at every speed; 20 Mbit/s stays lossless.
+- Server: /r/audio?q=320|192|128 (a virtual CBR MP3, Range-seekable like a file; needs ffmpeg's LAME, in the BtbN and Gyan builds),
+  /r/probe (speed check), /r/state?qv= (playlist only when changed), songs carry what they cost (k / kbps / wk), /r/backdrop small=1.
+
 Prism 2.3.4: the phone page fits big phones and tablets, in both orientations.
 - Landscape (a phone turned sideways, tablets): the cover fills the left side at full height, the song, controls and playlist sit on the right.
   On phones turned sideways the hint and the volume slider make room for the playlist (the phone's own buttons set the volume).

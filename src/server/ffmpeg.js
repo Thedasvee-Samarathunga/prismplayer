@@ -330,9 +330,9 @@ function scaleImageBuffer(buf, size) {
 //   The brightness is applied BEFORE the noise and a final clip keeps every channel at or below `bright` (the contrast guarantees of the colour engine are computed from that).
 // ---------------------------------------------------------------------------------------------
 const BACKDROP_SIGMA = { window: [9, 16, 26], full: [4, 7, 12] };           // blur strength at the small working size: soft / medium / strong
-function backdropFilter({ mode = 'window', amount = 1, sat = 1.5, bright = 0.55 } = {}) {
+function backdropFilter({ mode = 'window', amount = 1, sat = 1.5, bright = 0.55, small = false } = {}) {
   const full = mode === 'full';
-  const base = full ? 480 : 320, out = full ? 1536 : 1024;
+  const base = full ? 480 : 320, out = small ? (full ? 640 : 480) : (full ? 1536 : 1024);
   const sigma = BACKDROP_SIGMA[full ? 'full' : 'window'][Math.max(0, Math.min(2, amount | 0))];
   const b = Math.max(0.15, Math.min(1, bright)), cap = Math.max(1, Math.min(255, Math.floor(255 * b) - 6));       // 6 levels of room for the JPEG's own rounding
   const lut = (e) => `lutrgb=r=${e}:g=${e}:b=${e}`;
@@ -440,6 +440,24 @@ function spawnPcm(file, plan, startSec, cue) {
   return spawn(FFMPEG, args, { windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
 }
 
+// The phone on a slow network (Stream mode): a constant-bitrate MP3, so every byte offset is an exact time (bytes / (kbps * 125)) and the
+// phone can seek it with ordinary Range requests, like a file (see serveMp3 in index.js). Needs ffmpeg's LAME encoder (the BtbN and Gyan builds have it).
+let encoders = null;
+async function hasEncoder(name) {
+  if (!encoders) encoders = execFileP(FFMPEG, ['-hide_banner', '-encoders'], { timeout: 15000 }).then((r) => r.stdout || '', () => '');
+  return new RegExp(`\\s${name}\\s`).test(await encoders);
+}
+function mp3Rate(track) { const r = track.sampleRate || 44100; return r % 48000 === 0 || r === 32000 ? 48000 : 44100; }
+function spawnMp3(file, kbps, rate, startSec, cue) {
+  const args = ['-v', 'error', '-nostdin'];
+  const ss = ((cue && cue.start) || 0) + (startSec || 0);
+  if (ss > 0) args.push('-ss', ss.toFixed(6));
+  args.push('-i', file);
+  if (cue && cue.end != null) args.push('-t', Math.max(0.001, cue.end - ss).toFixed(6));
+  args.push('-vn', '-map', '0:a:0', '-ac', '2', '-ar', String(rate), '-c:a', 'libmp3lame', '-b:a', kbps + 'k', '-write_xing', '0', '-id3v2_version', '0', '-f', 'mp3', 'pipe:1');
+  return spawn(FFMPEG, args, { windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
+}
+
 // Measures ReplayGain (track gain + peak) with ffmpeg's replaygain filter. Returns {gain, peak} or null.
 async function scanReplayGain(track) {
   const run = async (pre) => {
@@ -462,7 +480,7 @@ async function binariesOk() {
 module.exports = {
   ratingOf, popmRating,
   bitrateAt,
-  lowPriority, FFMPEG, FFPROBE, AUDIO_EXT, MIME, isAudioFile, isCueFile, isImageFile, trackId,
+  lowPriority, FFMPEG, FFPROBE, AUDIO_EXT, MIME, isAudioFile, isCueFile, isImageFile, trackId, hasEncoder, mp3Rate, spawnMp3,
   probeRaw, normalizeProbe, probeTrack, scanReplayGain, extractEmbeddedCover, extractEmbeddedCoverNow, scaleImageFile, scaleImageFileNow, scaleImageBuffer, renderBackdrop, backdropFilter, findFolderCover,
   transcodePlan, wavHeader, spawnPcm, binariesOk,
 };

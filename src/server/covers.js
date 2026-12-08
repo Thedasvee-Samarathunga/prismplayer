@@ -199,7 +199,8 @@ class CoverService {
     const bright = Math.round(Math.max(0.15, Math.min(1, Number(opts.bright) || 0.55)) * 100) / 100;
     const tk = this.trackKey(track), items = this.map.get().items, m = items[tk];
     if (m && m.n && Date.now() - m.at < NEG_TTL_MS) return null;
-    const params = `${mode}|${amount}|${sat}|${bright}|v2`;
+    const small = !!opts.small;                   // the phone: a third of the pixels (it is blurred anyway), a fraction of the download
+    const params = `${mode}|${amount}|${sat}|${bright}|v2${small ? '|s' : ''}`;
     if (m && m.h) {
       const key = `${m.h}|${params}`, buf = await this.backdrops.get(key, 'jpg');
       if (buf) { this.stats.backdropHits++; return { buf, type: 'image/jpeg', key }; }
@@ -210,7 +211,7 @@ class CoverService {
       items[tk] = { h: src.ident, at: Date.now() }; this.map.saveSoon();
       const key = `${src.ident}|${params}`;
       let buf = await this.backdrops.get(key, 'jpg');
-      if (!buf) { buf = await ff.renderBackdrop(src, { mode, amount, sat, bright }); if (!buf) return null; await this.backdrops.put(key, 'jpg', buf).catch(() => {}); this.stats.backdrops++; }
+      if (!buf) { buf = await ff.renderBackdrop(src, { mode, amount, sat, bright, small }); if (!buf) return null; await this.backdrops.put(key, 'jpg', buf).catch(() => {}); this.stats.backdrops++; }
       return { buf, type: 'image/jpeg', key };
     }, pri);
     return this._wait(job, signal);
