@@ -17,7 +17,8 @@ const { JsonStore } = require('./store');
 const TOKEN_DAYS = 60;
 const MAX_FAILS = 6, FAIL_WINDOW_MS = 60 * 1000;          // per address: this many wrong passwords a minute, then wait
 // Public files the remote page uses (the same colour engine and font as the Prism window: the phone gets exactly the same themes)
-const PUBLIC = { '/js/color.js': ['js/color.js', 'text/javascript; charset=utf-8'], '/js/lyriclogic.js': ['js/lyriclogic.js', 'text/javascript; charset=utf-8'], '/fonts/montserrat-latin.woff2': ['fonts/montserrat-latin.woff2', 'font/woff2'], '/fonts/montserrat-latin-ext.woff2': ['fonts/montserrat-latin-ext.woff2', 'font/woff2'] };
+const PUBLIC = { '/js/color.js': ['js/color.js', 'text/javascript; charset=utf-8'], '/js/lyriclogic.js': ['js/lyriclogic.js', 'text/javascript; charset=utf-8'],
+  '/js/vizlib.js': ['js/vizlib.js', 'text/javascript; charset=utf-8'], '/js/milkdrop.js': ['js/milkdrop.js', 'text/javascript; charset=utf-8'], '/fonts/montserrat-latin.woff2': ['fonts/montserrat-latin.woff2', 'font/woff2'], '/fonts/montserrat-latin-ext.woff2': ['fonts/montserrat-latin-ext.woff2', 'font/woff2'] };
 /** the window's colour settings, as theme.js styleOf() reads them (the phone builds the same theme from the same cover) */
 function lookOf(settings) {
   const a = (settings && settings.appearance) || {};
@@ -49,6 +50,9 @@ function phoneCodec(t, can) {
   return k && can && can.has(k) ? k : '';
 }
 const QUEUE_MAX = 400;
+const PHONE_CMDS = new Set(['playpause', 'play', 'pause', 'next', 'prev', 'seek', 'playId', 'handback']);   // the Prism window -> the phone that streams
+const PHONE_GONE_MS = 90 * 1000;                 // a streaming phone that has not been heard of for this long has stopped (closed, out of range)
+const tokKey = (t) => crypto.createHash('sha256').update(t).digest('hex');
 /** the phone's view of a song (rev: changes when the file does, for the cover colours) */
 const brief = (t) => ({ id: t.id, title: t.title || '', artist: t.artist || t.albumArtist || '', album: t.album || '', duration: t.duration || 0, rev: `${t.mtime || 0}` });
 const COMMANDS = new Set(['playpause', 'play', 'pause', 'next', 'prev', 'stop', 'seek', 'volume', 'mute', 'order', 'playIndex', 'playTracks', 'enqueue', 'handoff']);
@@ -92,6 +96,8 @@ class RemoteService {
     this.ui = new Set();               // event streams of Prism windows (commands go to them)
     this.fails = new Map();
     this.seq = 0;
+    this.phone = null; this.phoneTimer = 0; this.phoneCmds = [];   // the phone that plays in Stream mode (the window shows what it plays)
+    this.vizSubs = new Set();                                       // phones showing a visualiser in Remote mode (the window sends its analysis)
   }
   cfg() { return Object.assign({ enabled: false, port: 17614, passHash: '', control: true, stream: true }, this.o.getSettings().remote || {}); }
 
@@ -143,6 +149,8 @@ class RemoteService {
   addWindow(res) {
     res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-store', Connection: 'keep-alive' });
     res.write(': hello\n\n');
+    if (this.phone) res.write(`data: ${JSON.stringify({ cmd: 'phone', state: this._phoneOut() })}\n\n`);
+    if (this.vizSubs.size) res.write(`data: ${JSON.stringify({ cmd: 'viz', on: true })}\n\n`);
     this.ui.add(res);
     const ping = setInterval(() => { try { res.write(': ping\n\n'); } catch (_) { /* gone */ } }, 25000);
     res.on('close', () => { clearInterval(ping); this.ui.delete(res); });
@@ -151,6 +159,28 @@ class RemoteService {
     const line = `data: ${JSON.stringify(cmd)}\n\n`;
     for (const r of this.ui) { try { r.write(line); } catch (_) { /* gone */ } }
     return this.ui.size;
+  }
+
+  // ---------------------------------------------------------------- Stream mode: the window shows what the phone plays, and can steer it
+  _phoneOut() { const p = this.phone; return p ? { id: p.id, position: p.playing ? p.position + (Date.now() - p.at) / 1000 : p.position, playing: p.playing, duration: p.duration, pc: p.pc } : null; }
+  _phoneAlive() {
+    clearTimeout(this.phoneTimer);
+    if (this.phone) this.phoneTimer = setTimeout(() => { this.phone = null; this.phoneCmds = []; this._toWindows({ cmd: 'phone', state: null }); }, PHONE_GONE_MS);
+  }
+  /** a command from the window for the phone that streams (it gets it with its next /r/state, within a second); false when no phone streams */
+  toPhone(c) {
+    if (!this.phone || !c || !PHONE_CMDS.has(c.cmd)) return false;
+    const out = { cmd: c.cmd };
+    if (c.cmd === 'seek' || c.cmd === 'playId') out.position = Math.max(0, Number(c.position) || 0);
+    if (c.cmd === 'playId') { if (typeof c.id !== 'string' || !this.o.library.get(c.id)) return false; out.id = c.id; }
+    this.phoneCmds.push(out); if (this.phoneCmds.length > 20) this.phoneCmds.shift();
+    return true;
+  }
+  /** the window's visualiser analysis (a small binary frame), passed on to the phones that show a visualiser */
+  pushViz(buf) {
+    if (!this.vizSubs.size || !buf || !buf.length || buf.length > 8192) return;
+    const line = `data: ${Buffer.from(buf).toString('base64')}\n\n`;
+    for (const r of this.vizSubs) { try { r.write(line); } catch (_) { /* gone */ } }
   }
 
   // ---------------------------------------------------------------- the phone side
@@ -163,6 +193,7 @@ class RemoteService {
     if (Date.now() - e.at > TOKEN_DAYS * 86400000) return null;
     return e;
   }
+  _raw(req, q) { const h = req.headers.authorization || ''; return /^Bearer\s+/.test(h) ? h.replace(/^Bearer\s+/, '').trim() : q.get('t') || ''; }
   _limited(ip) {
     const now = Date.now(), f = (this.fails.get(ip) || []).filter((x) => now - x < FAIL_WINDOW_MS);
     this.fails.set(ip, f);
@@ -210,11 +241,13 @@ class RemoteService {
     switch (p) {
       case '/r/state': {
         const s = this.state;
+        const mine = this.phone && this.phone.key === tokKey(this._raw(req, q));
+        const phoneCmds = mine ? this.phoneCmds.splice(0) : [];
         const pos = s.playing ? s.position + (Date.now() - s.at) / 1000 : s.position;
         const t = s.track && this.o.library.get(s.track.id);
         const queue = s.queue.map((x) => { const lt = this.o.library.get(x.id); return lt ? Object.assign(brief(lt), { title: x.title || lt.title || '', artist: x.artist }) : x; });
         return send(res, 200, Object.assign({}, s, { queue, position: s.track ? Math.min(pos, s.track.duration || pos) : 0, windows: this.ui.size, control: c.control !== false,
-          stream: c.stream !== false, appearance: lookOf(this.o.getSettings()), coverRev: t ? `${t.mtime || 0}` : '' }));
+          stream: c.stream !== false, appearance: lookOf(this.o.getSettings()), coverRev: t ? `${t.mtime || 0}` : '', phoneCmds }));
       }
       case '/r/cmd': {
         if (req.method !== 'POST') return send(res, 405, { error: 'POST only' });
@@ -286,7 +319,32 @@ class RemoteService {
         if (!t || !this.o.audio) return send(res, 404, { error: 'unknown track' });
         if (t.sacd) return send(res, 415, { error: 'Songs from an SACD image can only play on the PC.' });
         const can = new Set(String(q.get('can') || '').split(',').filter(Boolean));
+        if (this.phone && this.phone.key === tokKey(this._raw(req, q))) this._phoneAlive();    // still streaming (its timers may sleep while the screen is off)
         return this.o.audio(req, res, t, q.get('orig') !== '0' && !!phoneCodec(t, can));
+      }
+      case '/r/phone': {                           // Stream mode: what the phone plays (the Prism window shows it, as if it played it, without sound)
+        if (req.method !== 'POST') return send(res, 405, { error: 'POST only' });
+        if (c.stream === false) return send(res, 403, { error: 'Streaming to phones is off (Settings › Connect).' });
+        const b = await body(req), key = tokKey(this._raw(req, q));
+        const t = b.active && this.o.library.get(String(b.id || ''));
+        if (!t) {
+          if (this.phone && this.phone.key === key) { this.phone = null; this.phoneCmds = []; this._phoneAlive(); this._toWindows({ cmd: 'phone', state: null }); }
+          return send(res, 200, { ok: true });
+        }
+        if (this.phone && this.phone.key !== key) this.phoneCmds = [];       // another phone took over
+        this.phone = { key, id: t.id, position: Math.max(0, Number(b.position) || 0), playing: !!b.playing, duration: Number(b.duration) || t.duration || 0,
+          pc: Number.isInteger(b.pc) && b.pc >= 0 ? b.pc : null, at: Date.now() };
+        this._phoneAlive();
+        return send(res, 200, { ok: true, windows: this._toWindows({ cmd: 'phone', state: this._phoneOut() }) });
+      }
+      case '/r/viz': {                             // Remote mode: the window's visualiser analysis, about 20 frames a second (an event stream)
+        res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-store', Connection: 'keep-alive' });
+        res.write(': hello\n\n');
+        this.vizSubs.add(res);
+        if (this.vizSubs.size === 1) this._toWindows({ cmd: 'viz', on: true });
+        const ping = setInterval(() => { try { res.write(': ping\n\n'); } catch (_) { /* gone */ } }, 25000);
+        res.on('close', () => { clearInterval(ping); this.vizSubs.delete(res); if (!this.vizSubs.size) this._toWindows({ cmd: 'viz', on: false }); });
+        return undefined;
       }
       case '/r/nowplaying': case '/r/played': {    // stream mode: what the phone plays counts like a play on the PC (play count, history, scrobbling)
         if (req.method !== 'POST') return send(res, 405, { error: 'POST only' });
@@ -303,6 +361,7 @@ class RemoteService {
     }
   }
   flush() { this.tokens.saveNow(); }
+  async close() { clearTimeout(this.phoneTimer); for (const r of this.vizSubs) { try { r.end(); } catch (_) { /* gone */ } } this.vizSubs.clear(); await this.stop(); }
 }
 
 function send(res, status, obj) {

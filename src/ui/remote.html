@@ -61,11 +61,12 @@
   #cover-wrap.lyr-on #cover { filter: var(--cover-lyr-filter); transform: scale(1.2); }
   #cover-wrap.lyr-on #cover-shade { opacity: 1; }
   #cover-wrap.lyr-on #cover-lyrics { opacity: 1; pointer-events: auto; }
-  .cv-btn { position: absolute; z-index: 2; display: inline-flex; align-items: center; gap: 6px; padding: 7px 11px; border-radius: 99px; font-size: 13px; font-weight: 700;
-    background: color-mix(in srgb, var(--ly-bg) 62%, transparent); color: var(--ly-fg); border: 1px solid color-mix(in srgb, var(--ly-fg) 22%, transparent); }
-  .cv-btn svg { width: 16px; height: 16px; fill: currentColor; }
+  /* the window's pill button (.pill-btn), solid: a phone has no hover to bring it up */
+  .cv-btn { position: absolute; z-index: 2; display: inline-flex; align-items: center; gap: 7px; padding: 8px 13px; border-radius: 99px; font-size: 13px; font-weight: 700; line-height: 1;
+    background: var(--panel2); color: var(--fg); border: 1px solid var(--border); box-shadow: 0 4px 14px rgba(0,0,0,.3); }
+  .cv-btn svg { width: 16px; height: 16px; fill: currentColor; flex: 0 0 16px; }
   #lyr-btn { right: 10px; bottom: 10px; }
-  #lyr-btn.on { background: var(--ly-fg); color: var(--ly-bg); }
+  #lyr-btn.on { background: var(--accent); color: var(--on-accent); border-color: transparent; }
   #lyr-full { right: 10px; top: 10px; padding: 7px; display: none; }
   #cover-wrap.lyr-on #lyr-full { display: inline-flex; }
   /* the lyrics view (same rules as the window's app.css) */
@@ -111,6 +112,20 @@
   #tabs { display: flex; gap: 4px; padding: 6px 10px 0; border-bottom: 1px solid var(--border); }
   #tabs button { padding: 10px 12px; font-weight: 700; color: var(--dim); border-bottom: 2px solid transparent; }
   #tabs button.on { color: var(--fg); border-color: var(--accent); }
+  #tabs #logout { display: grid; place-items: center; padding: 8px 10px; }
+  #tabs #logout svg { width: 19px; height: 19px; fill: currentColor; }
+  /* visualiser (the window's visualisers, vizlib.js) */
+  #vizpane { display: flex; flex-direction: column; height: 100%; min-height: 300px; }
+  #vizbar { display: flex; gap: 8px; align-items: center; padding: 10px 12px; }
+  #vizsel { flex: 1; min-width: 0; padding: 9px 10px; border-radius: 10px; border: 1px solid var(--border); background: var(--panel2); color: var(--fg); font: inherit; font-size: 14px; }
+  #vizbig { width: 40px; height: 40px; border-radius: 10px; display: grid; place-items: center; background: var(--panel2); border: 1px solid var(--border); }
+  #vizbig svg { width: 18px; height: 18px; fill: currentColor; }
+  #vizbox { position: relative; flex: 1; min-height: 240px; margin: 0 12px 12px; border-radius: 12px; overflow: hidden; background: var(--viz-bg, #000); }
+  #vizbox canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+  #vizbox.big { position: fixed; inset: 0; margin: 0; border-radius: 0; z-index: 45; }
+  #viznote { position: absolute; inset: 0; display: grid; place-items: center; padding: 24px; text-align: center; color: var(--dim); font-size: 14px; font-weight: 600; }
+  #vizclose { position: absolute; top: calc(env(safe-area-inset-top) + 12px); right: 12px; z-index: 2; display: none; }
+  #vizbox.big #vizclose { display: inline-flex; }
   #panes { flex: 1; min-height: 0; overflow-y: auto; -webkit-overflow-scrolling: touch; }
   .row { display: flex; align-items: center; gap: 10px; padding: 10px 16px; border-bottom: 1px solid color-mix(in srgb, var(--border) 60%, transparent); }
   .row .t { flex: 1; min-width: 0; }
@@ -190,10 +205,14 @@
     </div>
   </div>
   <div id="right" class="panel">
-    <div id="tabs"><button class="on" data-tab="queue">Playlist</button><button data-tab="search">Search</button><span style="flex:1"></span><button id="logout" title="Disconnect this phone">⏻</button></div>
+    <div id="tabs"><button class="on" data-tab="queue">Playlist</button><button data-tab="search">Search</button><button data-tab="vizpane">Visualizer</button><span style="flex:1"></span><button id="logout" title="Disconnect this phone" aria-label="Disconnect this phone"><svg viewBox="0 0 24 24"><path d="M11 3h2v10h-2zm-4.6 2.8 1.4 1.4A6 6 0 1 0 16.2 7.2l1.4-1.4A8 8 0 1 1 6.4 5.8z"/></svg></button></div>
     <div id="panes">
       <div id="queue"></div>
       <div id="search" hidden><div id="sbox"><input class="inp" id="q" type="search" placeholder="Song, artist or album" autocomplete="off"></div><div id="results"></div></div>
+      <div id="vizpane" hidden>
+        <div id="vizbar"><select id="vizsel" aria-label="Visualizer"></select><button id="vizbig" aria-label="Full screen"><svg viewBox="0 0 24 24"><path d="M4 4h6v2H6v4H4zm10 0h6v6h-2V6h-4zM4 14h2v4h4v2H4zm14 0h2v6h-6v-2h4z"/></svg></button></div>
+        <div id="vizbox"><canvas id="vizc"></canvas><div id="viznote" hidden></div><button class="cv-btn" id="vizclose" aria-label="Close"><svg viewBox="0 0 24 24"><path d="M6.4 5 12 10.6 17.6 5 19 6.4 13.4 12l5.6 5.6-1.4 1.4-5.6-5.6L6.4 19 5 17.6 10.6 12 5 6.4z"/></svg><span>Close</span></button></div>
+      </div>
     </div>
   </div>
 </div>
@@ -217,12 +236,17 @@
 // ---- colours: the same engine as the Prism window (color.js, served by Prism), the window's colour settings, the cover of the song that plays
 import { buildTheme, defaultTheme, extractPalette, toHex, lookFor } from '/js/color.js';
 import { indexAt, stateOf, sourceLabel } from '/js/lyriclogic.js';
+import { VIZ, bandLevels } from '/js/vizlib.js';
+import { mix } from '/js/color.js';
+let curTheme = null;
 const CSS_VAR = { bg: '--bg', bg2: '--bg2', panel: '--panel', panel2: '--panel2', border: '--border', fg: '--fg', dim: '--dim', accent: '--accent', accent2: '--accent2',
   selBg: '--sel-bg', selFg: '--sel-fg', selDim: '--sel-dim', accentSel: '--accent-sel', onAccent: '--on-accent', onAccent2: '--on-accent2' };
 const rgba = (c, a) => `rgba(${Math.round(c.r * 255)},${Math.round(c.g * 255)},${Math.round(c.b * 255)},${a})`;
 /** as theme.js applyTheme: every colour, the see-through panels of the frosted looks, the layer behind them, the lyrics colours */
 function applyTheme(t, ap) {
   const h = document.documentElement, rs = h.style;
+  curTheme = t;
+  rs.setProperty('--viz-bg', toHex((t.viz || { panel: t.panel }).panel));
   for (const k of Object.keys(CSS_VAR)) if (t[k]) rs.setProperty(CSS_VAR[k], toHex(t[k]));
   const shades = t.shades && t.shades.length ? t.shades : [t.accent2, t.accent];
   rs.setProperty('--grad', `linear-gradient(90deg, ${shades.map((c) => toHex(c)).join(', ')})`);
@@ -421,6 +445,7 @@ let token = '';
     Object.assign(SP, { i, conv: false, counted: false, played: 0, lastPos: startAt, np: false, started: Math.floor(Date.now() / 1000) });
     spSrc(t, startAt, autoplay);
     spSave(); refresh();
+    if (mode === 'stream') setTimeout(report, 0);
   }
   function spNext(auto) {
     const n = SP.q.length; if (!n) return;
@@ -442,11 +467,39 @@ let token = '';
   }
   audio.addEventListener('loadedmetadata', () => { if (SP.seekTo > 0) { try { audio.currentTime = SP.seekTo; } catch (_) {} } SP.seekTo = 0; });
   audio.addEventListener('playing', () => {
-    SP.errs = 0; paint();
+    SP.errs = 0; paint(); report();
     const t = spCur();
     if (t && !SP.np) { SP.np = true; call('/r/nowplaying', { id: t.id }).catch(() => {}); }
   });
-  audio.addEventListener('pause', () => { spSave(); paint(); });
+  audio.addEventListener('pause', () => { spSave(); paint(); report(); });
+  audio.addEventListener('seeked', () => report());
+  // ---- the PC shows what plays here (and can steer it): a report on every change, and every few seconds
+  let repSig = '', repAt = 0;
+  function reportNow(active) {
+    const t = spCur();
+    const body = active && t ? { active: true, id: t.id, position: curPos(), playing: isPlaying(), duration: curDur(), pc: Number.isInteger(t.pc) ? t.pc : null } : { active: false };
+    repSig = JSON.stringify([body.id, body.playing, Math.round((body.position || 0) / 2)]); repAt = Date.now();
+    fetch('/r/phone', { method: 'POST', keepalive: true, headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' }, body: JSON.stringify(body) }).catch(() => {});
+  }
+  function report() { if (mode === 'stream' && spCur()) reportNow(true); }
+  // commands from the PC window for this phone (its play / pause / seek / next, a song picked there, "Play here")
+  function phoneCmd(c) {
+    if (mode !== 'stream') return;
+    switch (c.cmd) {
+      case 'playpause': return spToggle();
+      case 'play': if (audio.paused) spToggle(); return;
+      case 'pause': audio.pause(); return;
+      case 'next': return spNext(false);
+      case 'prev': return spPrev();
+      case 'seek': return seekTo(c.position);
+      case 'playId': { let j = SP.q.findIndex((x) => x.id === c.id); if (j < 0) { j = SP.i + 1; SP.q.splice(j, 0, { id: c.id, title: '…', artist: '' }); fillIn([c.id]); } spLoad(j, { startAt: c.position || 0 }); return; }
+      case 'handback': toast('Prism on the PC takes the music back.'); setMode('remote'); return;
+      default:
+    }
+  }
+  async function fillIn(ids) {            // titles of songs the PC added
+    try { const r = await call('/r/tracks?ids=' + ids.map(enc).join(',')); for (const t of r.tracks) for (const x of SP.q) if (x.id === t.id) Object.assign(x, t, { pc: x.pc }); spSave(); refresh(); } catch (_) {}
+  }
   audio.addEventListener('ended', () => spNext(true));
   audio.addEventListener('error', () => {
     const t = spCur(); if (!t || mode !== 'stream' || !audio.src) return;
@@ -565,9 +618,8 @@ let token = '';
         let q = s.queue.map((x, k) => Object.assign({}, x, { pc: s.queueStart + k })), i = s.index - s.queueStart;
         if (!(i >= 0 && i < q.length && q[i].id === s.track.id)) { q = [Object.assign({ rev: s.coverRev }, s.track, s.index >= 0 ? { pc: s.index } : {})]; i = 0; }
         SP.q = q; SP.order = s.order || 'default';
-        spLoad(i, { startAt: at, autoplay: was });            // (inside the tap: the phone allows the sound to start)
-        if (was && s.control !== false && s.windows) cmd('pause');
-        toast(was ? 'Playing on this phone. Prism on the PC is paused.' : 'Stream mode: songs play on this phone.', 3000);
+        spLoad(i, { startAt: at, autoplay: was });            // (inside the tap: the phone allows the sound to start; the PC goes quiet and shows what plays here)
+        toast(was ? 'Playing on this phone. Prism on the PC shows it.' : 'Stream mode: songs play on this phone.', 3000);
       } else {
         if (spCur()) spSrc(spCur(), SP.seekTo, false);
         toast(spCur() ? 'Stream mode: press play.' : 'Stream mode: pick a song in Search to play it here.', 3000);
@@ -576,12 +628,14 @@ let token = '';
       const t = spCur(), was = !audio.paused && !!audio.src, at = audio.currentTime || SP.seekTo || 0;
       audio.pause(); spSave();
       mode = 'remote'; LS.set('prismMode', mode);
+      reportNow(false);
       if (t && st && st.control !== false && st.windows) {
         call('/r/cmd', { cmd: 'handoff', ids: SP.q.map((x) => x.id), index: SP.i, position: at, play: was, plIndex: Number.isInteger(t.pc) ? t.pc : undefined })
           .then(() => { toast(was ? 'Playing on the PC again.' : 'Back to the remote. The PC is at the same place.', 3000); setTimeout(poll, 300); }).catch((e) => toast(e.message));
       } else toast('Back to the remote.');
     }
     refresh(); poll();
+    if (VZ.on) vizShow(true);
   }
 
   // ---- controls (they act on the PC in remote mode, on this phone in stream mode)
@@ -622,7 +676,8 @@ let token = '';
   // ---- tabs + search
   document.querySelectorAll('#tabs [data-tab]').forEach((b) => b.addEventListener('click', () => {
     document.querySelectorAll('#tabs [data-tab]').forEach((x) => x.classList.toggle('on', x === b));
-    $('queue').hidden = b.dataset.tab !== 'queue'; $('search').hidden = b.dataset.tab !== 'search';
+    $('queue').hidden = b.dataset.tab !== 'queue'; $('search').hidden = b.dataset.tab !== 'search'; $('vizpane').hidden = b.dataset.tab !== 'vizpane';
+    vizShow(b.dataset.tab === 'vizpane');
     if (b.dataset.tab === 'search') setTimeout(() => $('q').focus(), 30);
   }));
   let sq = 0, results = [];
@@ -702,6 +757,106 @@ let token = '';
   let fsTrack = '';
   const fsFollow = () => { const id = cur() ? cur().id : ''; if (fsOpen && id !== fsTrack) { fsTrack = id; setFs(true); } };
 
+  // ================================================================ visualizer: the window's own visualisers (vizlib.js)
+  // The music data: in Stream mode this phone's own audio (Web Audio analysers, as the window's browser output); in Remote mode the PC window's
+  // analysis, sent over (/r/viz, about 20 frames a second). iPhones: routing the audio through Web Audio stops it when the screen locks, so there
+  // Stream mode shows no visualizer.
+  const IOS = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  const VIZLIST = VIZ.filter((v) => !v.gl);                    // all but Milkdrop (WebGL, heavy for a phone)
+  $('vizsel').innerHTML = VIZLIST.map((v) => `<option value="${v.id}">${esc(v.label)}</option>`).join('');
+  let vizId = VIZLIST.some((v) => v.id === LS.get('prismViz')) ? LS.get('prismViz') : 'spectrum';
+  $('vizsel').value = vizId;
+  const VZ = { on: false, inst: null, fresh: true, last: 0, es: null, remote: null, g: null, lutFor: null, lut: null, vtFor: null, vt: null };
+  function vizInst() { VZ.inst = VIZLIST.find((v) => v.id === vizId).create(); VZ.fresh = true; }
+  vizInst();
+  $('vizsel').addEventListener('change', () => { vizId = $('vizsel').value; LS.set('prismViz', vizId); vizInst(); });
+  $('vizbig').addEventListener('click', () => { $('vizbox').classList.add('big'); VZ.fresh = true; });
+  $('vizclose').addEventListener('click', (e) => { e.stopPropagation(); $('vizbox').classList.remove('big'); VZ.fresh = true; });
+  function lutOf(t) {                                          // the spectrogram's colours (as viz.js buildLut)
+    if (VZ.lutFor === t) return VZ.lut;
+    VZ.lutFor = t; const lut = new Uint8ClampedArray(256 * 3);
+    const stops = [[0, t.panel], [0.35, mix(t.panel, t.accent2, 0.55)], [0.62, t.accent2], [0.85, t.accent], [1, t.fg]];
+    for (let i = 0; i < 256; i++) {
+      const v = i / 255; let k = 0;
+      while (k < stops.length - 2 && v > stops[k + 1][0]) k++;
+      const [v0, c0] = stops[k], [v1, c1] = stops[k + 1], c = mix(c0, c1, Math.min(1, Math.max(0, (v - v0) / (v1 - v0))));
+      lut[i * 3] = c.r * 255; lut[i * 3 + 1] = c.g * 255; lut[i * 3 + 2] = c.b * 255;
+    }
+    return (VZ.lut = lut);
+  }
+  const vizTheme = (t) => { if (VZ.vtFor !== t) { VZ.vtFor = t; VZ.vt = t && t.viz ? Object.assign({}, t, t.viz) : t; } return VZ.vt; };
+  // this phone's audio through analysers (created on first use, from a tap)
+  function localGraph() {
+    if (VZ.g || IOS) return VZ.g;
+    try {
+      const AC = window.AudioContext || window.webkitAudioContext, ctx = new AC();
+      const src = ctx.createMediaElementSource(audio);
+      const mono = ctx.createAnalyser(); mono.fftSize = 4096; mono.smoothingTimeConstant = 0.7; mono.minDecibels = -100; mono.maxDecibels = -10;
+      const scope = ctx.createAnalyser(); scope.fftSize = 2048; scope.smoothingTimeConstant = 0;
+      const split = ctx.createChannelSplitter(2), aL = ctx.createAnalyser(), aR = ctx.createAnalyser();
+      aL.fftSize = aR.fftSize = 1024; aL.smoothingTimeConstant = aR.smoothingTimeConstant = 0;
+      src.connect(ctx.destination); src.connect(mono); src.connect(scope); src.connect(split); split.connect(aL, 0); split.connect(aR, 1);
+      VZ.g = { ctx, mono, scope, aL, aR, fb: new Float32Array(mono.frequencyBinCount), tb: new Float32Array(2048), lb: new Float32Array(1024), rb: new Float32Array(1024) };
+      audio.addEventListener('play', () => { if (ctx.state !== 'running') ctx.resume().catch(() => {}); });
+      if (ctx.state !== 'running') ctx.resume().catch(() => {});
+    } catch (_) { VZ.g = null; }
+    return VZ.g;
+  }
+  // the PC window's analysis (Remote mode)
+  function remoteFeed(on) {
+    if (on && !VZ.es) {
+      VZ.es = new EventSource('/r/viz?t=' + enc(token));
+      VZ.es.onmessage = (e) => {
+        const b = Uint8Array.from(atob(e.data), (ch) => ch.charCodeAt(0)); if (b.length < 1541) return;
+        const dv = new DataView(b.buffer), r = VZ.remote || (VZ.remote = { freq: new Float32Array(512), time: new Float32Array(512), L: new Float32Array(256), R: new Float32Array(256) });
+        r.sr = dv.getUint32(0, true); r.live = b[4] === 1; r.at = performance.now();
+        for (let i = 0; i < 512; i++) r.freq[i] = b[5 + i] / 2 - 130;
+        const wave = (dst, at) => { for (let i = 0; i < dst.length; i++) { const v = b[at + i]; dst[i] = (v > 127 ? v - 256 : v) / 127; } };
+        wave(r.time, 517); wave(r.L, 1029); wave(r.R, 1285);
+      };
+    }
+    if (!on && VZ.es) { VZ.es.close(); VZ.es = null; VZ.remote = null; }
+  }
+  function vizData() {
+    if (mode === 'stream') {
+      const g = VZ.g; if (!g) return null;
+      g.mono.getFloatFrequencyData(g.fb); g.scope.getFloatTimeDomainData(g.tb); g.aL.getFloatTimeDomainData(g.lb); g.aR.getFloatTimeDomainData(g.rb);
+      return { sr: g.ctx.sampleRate, live: !audio.paused, freq: g.fb, time: g.tb, L: g.lb, R: g.rb };
+    }
+    const r = VZ.remote;
+    return r && performance.now() - r.at < 1000 ? r : null;
+  }
+  function vizNote() {
+    const n = mode === 'stream' && IOS ? 'On an iPhone the visualizer works in Remote mode. In Stream mode it would stop the music whenever the screen locks.'
+      : mode === 'remote' && st && !st.windows ? 'The Prism window is closed on the PC.' : '';
+    $('viznote').hidden = !n; $('viznote').textContent = n;
+  }
+  function vizShow(on) {
+    VZ.on = on; VZ.fresh = true;
+    if (on && mode === 'stream') localGraph();
+    remoteFeed(on && mode === 'remote');
+    vizNote();
+    if (on) requestAnimationFrame(vizFrame);
+  }
+  function vizFrame(now) {
+    if (!VZ.on && !$('vizbox').classList.contains('big')) return;
+    requestAnimationFrame(vizFrame);
+    if (document.hidden || now - VZ.last < 31) return;                   // about 30 frames a second (the window's "Balanced")
+    const dt = Math.min(60, now - VZ.last || 16.7); VZ.last = now;
+    const cv = $('vizc'), dpr = Math.min(2, window.devicePixelRatio || 1);
+    const w = Math.max(1, Math.round(cv.clientWidth * dpr)), h = Math.max(1, Math.round(cv.clientHeight * dpr));
+    let resized = false;
+    if (cv.width !== w || cv.height !== h) { cv.width = w; cv.height = h; resized = true; }
+    const c = cv.getContext('2d'), t = vizTheme(curTheme); if (!t) return;
+    const an = vizData(), live = !!(an && an.live), sr = an ? an.sr : 44100, freq = an && live ? an.freq : null;
+    const cache = new Map();
+    const bands = (n, lo, hi) => { const k = n + ':' + (lo || 40) + ':' + (hi || 16000); let v = cache.get(k); if (!v) { v = bandLevels(freq, sr, n, lo || 40, hi || 16000); cache.set(k, v); } return v; };
+    if (!VZ.inst.persist) c.clearRect(0, 0, w, h);
+    VZ.inst.draw(c, { w, h, dpr, t, live, dt, sr, freq, time: an ? an.time : null, L: an ? an.L : null, R: an ? an.R : null, resized: resized || VZ.fresh, fresh: VZ.fresh, lut: lutOf(t), bands,
+      square: document.documentElement.dataset.square === '1', glow: false, perf: 'balanced' });
+    VZ.fresh = false;
+  }
+
   // ---- polling (remote: every second while visible; stream: only the PC's settings, every few seconds)
   let timer = 0;
   async function poll() {
@@ -709,10 +864,12 @@ let token = '';
     if (!token) return;
     try {
       st = await call('/r/state'); stAt = Date.now();
+      for (const c of st.phoneCmds || []) phoneCmd(c);
+      if (mode === 'stream' && spCur() && isPlaying() && Date.now() - repAt > 5000) report();
       if (mode === 'stream' && st.stream === false) { toast('Streaming to phones was switched off in Prism.', 3200); setMode('remote'); }
       paint(); retheme(view()); mediaMeta(); ensureLyrics(); fsFollow();
     } catch (e) { if (token && mode === 'remote') { $('warn').hidden = false; $('warn').textContent = 'Lost the connection to Prism. Retrying…'; } }
-    timer = setTimeout(poll, document.hidden ? (mode === 'stream' ? 15000 : 5000) : (mode === 'stream' ? 3000 : 1000));
+    timer = setTimeout(poll, document.hidden ? 5000 : 1000);      // (stream mode too: the PC window can steer this phone)
   }
   setInterval(tick, 250);
   audio.addEventListener('loadedmetadata', () => { paint(); fsFollow(); });
@@ -725,7 +882,7 @@ let token = '';
     refresh(); poll();
   }
   if (token) start(); else showLogin();
-  window.__prism = { SP, setMode, get mode() { return mode; }, LY, audio };      // (tests)
+  window.__prism = { SP, setMode, get mode() { return mode; }, LY, audio, VZ };      // (tests)
 })();
 </script>
 </body>

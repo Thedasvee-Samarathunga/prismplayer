@@ -270,3 +270,68 @@ test('phone: lyrics, stream mode (the file itself or a WAV, both seekable), play
     assert.equal((await (await get('/r/state')).json()).stream, false);
   } finally { await app.close(); }
 });
+
+test('stream mode both ways: the phone reports what it plays to the window, the window steers that phone only; visualiser frames reach the phones', async () => {
+  const { startServer } = require('../src/server');
+  const music = path.join(tmp('m'), 'm'); fs.mkdirSync(music, { recursive: true });
+  execFileSync('ffmpeg', ['-v', 'error', '-y', '-f', 'lavfi', '-i', 'sine=frequency=300:duration=3', '-metadata', 'title=Paper Moon', path.join(music, 'a.mp3')]);
+  const app = await startServer({ dataDir: tmp('data'), port: 0, autoScan: false, audioHelper: null, remoteHost: '127.0.0.1' });
+  const L = (u, b, m = b ? 'POST' : 'GET') => fetch(app.url + u, { method: m, headers: { 'Content-Type': 'application/json' }, body: b ? JSON.stringify(b) : undefined }).then(async (r) => Object.assign(await r.json().catch(() => ({})), { _s: r.status }));
+  const ctrl = new AbortController();
+  try {
+    const a = (await L('/api/library/add', { paths: [music] })).tracks[0];
+    await L('/api/settings', { remote: { enabled: true, port: 0 } }, 'PUT');
+    await L('/api/remote/password', { password: 'lantern-light' });
+    const R = 'http://127.0.0.1:' + app.remote.port;
+    const login = async () => (await (await fetch(R + '/r/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ password: 'lantern-light' }) })).json()).token;
+    const tokA = await login(), tokB = await login();
+    const post = (tok, u, b) => fetch(R + u, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + tok }, body: JSON.stringify(b) });
+    const state = async (tok) => (await fetch(R + '/r/state', { headers: { Authorization: 'Bearer ' + tok } })).json();
+    const js = await fetch(R + '/js/vizlib.js'); assert.equal(js.status, 200); assert.match(await js.text(), /export const VIZ/);
+    assert.equal((await fetch(R + '/js/milkdrop.js')).status, 200, 'vizlib imports it (it loads nothing by itself)');
+    // the window listens
+    const ev = await fetch(app.url + '/api/remote/events', { signal: ctrl.signal });
+    const reader = ev.body.getReader(); let text = '';
+    const msgs = () => text.split('\n').filter((l) => l.startsWith('data: ')).map((l) => JSON.parse(l.slice(6)));
+    const readUntil = async (fn) => { const end = Date.now() + 3000; while (!fn() && Date.now() < end) { const { value } = await reader.read(); text += Buffer.from(value).toString(); } return fn(); };
+    await readUntil(() => /hello/.test(text));
+    // nothing to steer yet
+    assert.equal((await L('/api/remote/tophone', { cmd: 'pause' }))._s, 409);
+    // phone A streams: the window hears it (and shows it)
+    assert.equal((await post(tokA, '/r/phone', { active: true, id: a.id, position: 1.2, playing: true, duration: 3, pc: 4 })).status, 200);
+    assert.ok(await readUntil(() => msgs().some((m) => m.cmd === 'phone' && m.state)));
+    const ph = msgs().find((m) => m.cmd === 'phone').state;
+    assert.deepEqual([ph.id, ph.playing, ph.pc, ph.duration], [a.id, true, 4, 3]); assert.ok(ph.position >= 1.2);
+    // the window steers it: only phone A gets the commands (once), phone B in Remote mode does not
+    assert.equal((await L('/api/remote/tophone', { cmd: 'seek', position: 2 }))._s, 200);
+    assert.equal((await L('/api/remote/tophone', { cmd: 'playId', id: a.id }))._s, 200);
+    assert.equal((await L('/api/remote/tophone', { cmd: 'playId', id: 'nope' }))._s, 409);
+    assert.equal((await L('/api/remote/tophone', { cmd: 'rm -rf' }))._s, 409);
+    assert.deepEqual((await state(tokB)).phoneCmds, []);
+    assert.deepEqual((await state(tokA)).phoneCmds, [{ cmd: 'seek', position: 2 }, { cmd: 'playId', position: 0, id: a.id }]);
+    assert.deepEqual((await state(tokA)).phoneCmds, [], 'delivered once');
+    // phone B takes over; then it stops streaming: the window is told
+    await post(tokB, '/r/phone', { active: true, id: a.id, position: 0, playing: false });
+    await L('/api/remote/tophone', { cmd: 'play' });
+    assert.deepEqual((await state(tokA)).phoneCmds, []); assert.deepEqual((await state(tokB)).phoneCmds, [{ cmd: 'play' }]);
+    text = '';
+    await post(tokB, '/r/phone', { active: false });
+    assert.ok(await readUntil(() => msgs().some((m) => m.cmd === 'phone' && m.state === null)));
+    assert.equal((await L('/api/remote/tophone', { cmd: 'pause' }))._s, 409);
+    // visualiser: a phone opens it -> the window is asked for frames -> they reach the phone; closed -> the window stops
+    text = '';
+    const vc = new AbortController();
+    const vz = await fetch(`${R}/r/viz?t=${tokA}`, { signal: vc.signal });
+    assert.equal(vz.headers.get('content-type'), 'text/event-stream');
+    assert.ok(await readUntil(() => msgs().some((m) => m.cmd === 'viz' && m.on === true)));
+    const frame = Buffer.alloc(1541, 7); frame.writeUInt32LE(48000, 0);
+    assert.equal((await fetch(app.url + '/api/remote/viz', { method: 'PUT', body: frame })).status, 204);
+    const vr = vz.body.getReader(); let vt = '';
+    const end = Date.now() + 3000; while (!/data: /.test(vt) && Date.now() < end) { const { value } = await vr.read(); vt += Buffer.from(value).toString(); }
+    const got = Buffer.from(/data: (\S+)/.exec(vt)[1], 'base64');
+    assert.equal(got.length, 1541); assert.equal(got.readUInt32LE(0), 48000);
+    assert.equal((await fetch(`${R}/r/viz`)).status, 401, 'needs the login');
+    vc.abort();
+    assert.ok(await readUntil(() => msgs().some((m) => m.cmd === 'viz' && m.on === false)));
+  } finally { ctrl.abort(); await app.close(); }
+});

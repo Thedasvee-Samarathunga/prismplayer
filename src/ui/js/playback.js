@@ -38,11 +38,11 @@ export async function playItem(pid, u, { startAt = 0, autoplay = true } = {}) {
   resetCounters(); P.lastPos = startAt || 0; P.userStopped = false;
   order.started(u);
   emit('nowplaying', P.cur);
-  warmUpcoming();
+  if (!engine.onPhone) warmUpcoming();
   const go = () => engine.load(track, { autoplay, startAt, gain: gainFor(track), tag, next: null });
   try {
     await go();
-    if (autoplay) api.nowPlaying(track.id).catch(() => {});
+    if (autoplay && !engine.onPhone) api.nowPlaying(track.id).catch(() => {});        // (the phone reports its own plays)
   } catch (e) {
     if (e && e.name === 'AbortError') return;
     if (e && e.name === 'NotAllowedError') { setState('paused'); return; }
@@ -78,7 +78,11 @@ export function stop() {
   emit('engine:time', { pos: 0, dur: P.cur ? P.cur.track.duration : 0 });
 }
 
+// Stream mode (the phone plays, this window shows it): next / previous are the phone's (its own playlist and order)
+const toPhone = (c) => fetch('/api/remote/tophone', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(c) }).catch(() => {});
+
 export function next(auto = false) {
+  if (engine.onPhone) { if (!auto) toPhone({ cmd: 'next' }); return; }
   if (!P.cur) return;
   order.mode = S.order;
   const u = order.next(items(P.cur.pid), P.cur.u, auto, P.lastIndex);
@@ -87,6 +91,7 @@ export function next(auto = false) {
 }
 
 export function prev() {
+  if (engine.onPhone) { toPhone({ cmd: 'prev' }); return; }
   if (!P.cur) return;
   if (engine.position > 3) return engine.seek(0);
   order.mode = S.order;
@@ -200,7 +205,7 @@ on('engine:ended', () => {
 on('engine:error', (e) => { if (!e.tag || !P.cur || e.tag === P.cur.tag || uOf(e.tag) === P.cur.u) onError(e.message); else toast(e.message || 'A track could not be decoded', { error: true }); });
 
 on('engine:time', ({ pos, dur }) => {
-  if (P.state === 'playing' && P.cur) {
+  if (P.state === 'playing' && P.cur && !engine.onPhone) {                  // (the phone counts and scrobbles what it plays itself)
     const dt = pos - P.lastPos;
     if (dt > 0 && dt < 1.5) P.played += dt;                  // seeking does not count as listening
     const d = dur || P.cur.track.duration || 0;

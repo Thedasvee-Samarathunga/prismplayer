@@ -1,3 +1,14 @@
+Prism 2.3.1: the PC follows the phone, visualizers on the phone.
+- Stream mode no longer pauses the Prism window: it goes quiet and shows what the phone plays (the song, the time, the lyrics, the cover colours,
+  Discord), with a "Playing on your phone" notice. Play / pause / seek / next / previous / a song picked in the window all go to the phone.
+  "Play here" (in the notice) brings the music back to the PC at the same song and second. Plays are counted once (by the phone).
+- Phone: a Visualizer tab with the window's own visualizers (all but Milkdrop), in the window's colours, full screen with one tap. In Remote mode
+  it shows the PC's music (the window sends its analysis, ~20 frames a second, only while a phone watches); in Stream mode the phone's own audio
+  (not on iPhones in Stream mode: Web Audio would stop the music when the screen locks).
+- Phone: the Lyrics button is a solid pill like the window's; the disconnect button was a missing-symbol box on most phones (now drawn).
+- Remote: /r/phone (the phone reports what it streams), /r/viz (visualizer frames), /js/vizlib.js + /js/milkdrop.js public like color.js;
+  window routes /api/remote/tophone and /api/remote/viz. Test: test/e2e_v23.py drives the window and the phone together.
+
 Prism 2.3.0: lyrics and Stream mode on the phone. Copy these files over the repo and commit.
 - Lyrics on the phone, as in the window: tap "Lyrics" on the cover (the cover darkens and blurs, the lines scroll and light up in time), or the
   corner button for full-screen lyrics. Same lyrics, sources, per-song timing, colours and "sung lines" look as the window. Tap a line to jump there.

@@ -8,6 +8,7 @@ import { engine } from './player.js';
 import { P, toggle, stop, next, prev, seekTo, playIndex, playItem } from './playback.js';
 import { ORDERS } from './queue.js';
 import { playTracks } from './actions.js';
+import { toast } from './dialogs.js';
 
 let deps = { setVol: null, paintOrder: null };
 let es = null, stateTimer = 0, lastSent = '', presTimer = 0;
@@ -69,6 +70,8 @@ export function runRemote(c) {
     }
     case 'playTracks': return playTracks(c.ids || []);
     case 'handoff': return handoff(c);
+    case 'phone': return followPhone(c.state);
+    case 'viz': return vizFeed(!!c.on);
     case 'enqueue': { const pl = P.cur ? getPlaylist(P.cur.pid) || activePlaylist() : activePlaylist(); if (pl) addToPlaylist(pl.id, c.ids || []); return undefined; }
     default: return undefined;
   }
@@ -78,6 +81,7 @@ export function runRemote(c) {
  * Songs that came from this window's playlist play on in that playlist; anything else goes into a playlist called "From phone" (never over one of yours).
  */
 function handoff(c) {
+  if (engine.onPhone) leavePhone(false);
   const ids = (c.ids || []).filter((id) => S.tracks.has(id));
   if (!ids.length) return undefined;
   const opts = { startAt: Math.max(0, Number(c.position) || 0), autoplay: c.play !== false };
@@ -92,13 +96,82 @@ function handoff(c) {
   const i = Math.max(0, Math.min(mine.items.length - 1, ids.indexOf(want) >= 0 ? ids.indexOf(want) : 0));
   return playItem(mine.id, mine.items[i].u, opts);
 }
+// ------------------------------------------------------------------ Stream mode: the phone plays, this window shows it
+const toPhone = (c) => fetch('/api/remote/tophone', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(c) }).then((r) => r.ok);
+let phoneToast = null, takeBack = 0;
+/** where the phone's song is in this window: its place in the playlist it came from, else any entry of it, else the "From phone" playlist */
+function placeOf(s) {
+  const pl = P.cur ? getPlaylist(P.cur.pid) || activePlaylist() : activePlaylist();
+  if (pl && Number.isInteger(s.pc) && pl.items[s.pc] && pl.items[s.pc].id === s.id) return { pid: pl.id, u: pl.items[s.pc].u };
+  for (const p of [pl, ...S.playlists]) { const it = p && p.items.find((i) => i.id === s.id); if (it) return { pid: p.id, u: it.u }; }
+  let mine = S.playlists.find((p) => p.name === 'From phone');
+  if (!mine) { const keep = S.activeId; mine = createPlaylist('From phone', []); if (keep) setActive(keep); }
+  const [it] = addToPlaylist(mine.id, [s.id]);
+  return it ? { pid: mine.id, u: it.u } : null;
+}
+/** the phone's report (null: it stopped streaming) */
+export function followPhone(s) {
+  if (!s) { if (engine.onPhone) leavePhone(false); return; }
+  if (!S.tracks.has(s.id)) return;
+  if (!engine.onPhone) {
+    engine.usePhone(true, (c) => { toPhone(c); });
+    if (phoneToast) phoneToast.close();
+    phoneToast = toast('Playing on your phone (Stream mode). This window shows it without sound.', { ms: 2 ** 31 - 1, action: { label: 'Play here', close: false, onClick: playHere } });
+  }
+  const ph = engine.impl;
+  if (!P.cur || P.cur.track.id !== s.id) {
+    const at = placeOf(s);
+    if (at) { ph.syncing = true; try { playItem(at.pid, at.u, { startAt: s.position, autoplay: s.playing }); } finally { ph.syncing = false; } }
+  }
+  ph.sync(s);
+}
+/** back to this PC's own output, at the same song and second (paused, or playing when `play`) */
+function leavePhone(play) {
+  clearTimeout(takeBack);
+  if (phoneToast) { phoneToast.close(); phoneToast = null; }
+  if (!engine.onPhone) return;
+  const pos = engine.position;
+  engine.usePhone(false);
+  if (P.cur) playItem(P.cur.pid, P.cur.u, { startAt: pos, autoplay: !!play });
+}
+/** "Play here": ask the phone to give the music back (it hands over its list and place); if it does not answer, take it anyway and pause it */
+function playHere() {
+  if (phoneToast) phoneToast.set('Asking the phone to hand the music back…');
+  toPhone({ cmd: 'handback' }).catch(() => {});
+  clearTimeout(takeBack);
+  takeBack = setTimeout(() => { if (engine.onPhone) { toPhone({ cmd: 'pause' }).catch(() => {}); leavePhone(true); } }, 5000);
+}
+
+// ------------------------------------------------------------------ the visualiser on the phone (Remote mode): this window's analysis, ~20 frames a second
+// frame: u32 sample rate, u8 playing, 512 spectrum bins (dB: byte / 2 - 130), 512 waveform samples, 256 left, 256 right (int8)
+export function packViz(an, live) {
+  const out = new Uint8Array(5 + 512 + 512 + 256 + 256), dv = new DataView(out.buffer);
+  dv.setUint32(0, an ? an.sr || 44100 : 44100, true); out[4] = live ? 1 : 0;
+  if (!an) return out;
+  const f = an.freq;
+  if (f && f.length) { const k = f.length / 512; for (let i = 0; i < 512; i++) { let m = -200; for (let j = Math.floor(i * k), e = Math.max(Math.floor(i * k) + 1, Math.floor((i + 1) * k)); j < e; j++) if (f[j] > m) m = f[j]; out[5 + i] = Math.max(0, Math.min(255, Math.round((m + 130) * 2))); } }
+  const wave = (src, at, n) => { if (!src || !src.length) return; const k = src.length / n; for (let i = 0; i < n; i++) { const v = Math.max(-1, Math.min(1, src[Math.floor(i * k)] || 0)); out[at + i] = (Math.round(v * 127) + 256) & 255; } };
+  wave(an.time, 517, 512); wave(an.L, 1029, 256); wave(an.R, 1285, 256);
+  return out;
+}
+let vizTimer = 0, vizBusy = false;
+function vizFeed(on_) {
+  clearInterval(vizTimer); vizTimer = 0;
+  if (!on_) return;
+  vizTimer = setInterval(() => {
+    if (vizBusy) return;
+    const an = engine.analysis(), live = engine.playing && !engine.onPhone;
+    vizBusy = true;
+    fetch('/api/remote/viz', { method: 'PUT', headers: { 'Content-Type': 'application/octet-stream' }, body: packViz(live ? an : null, live) }).catch(() => {}).finally(() => { vizBusy = false; });
+  }, 50);
+}
 function openStream() {
   if (es || !remoteOn() || typeof EventSource === 'undefined') return;
   es = new EventSource('/api/remote/events');
   es.onmessage = (e) => { let c = null; try { c = JSON.parse(e.data); } catch (_) { return; } try { runRemote(c); } catch (err) { console.error('[remote]', err); } setTimeout(() => sendState(true), 200); };
   es.onopen = () => sendState(true);
 }
-function closeStream() { if (es) { es.close(); es = null; } }
+function closeStream() { if (es) { es.close(); es = null; } vizFeed(false); if (engine.onPhone) leavePhone(false); }
 
 export function initConnect({ setVol, paintOrder } = {}) {
   deps = { setVol, paintOrder };

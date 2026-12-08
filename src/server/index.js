@@ -682,6 +682,16 @@ async function startServer(opts) {
         remote.setState(await readBody(req, 1024 * 1024)); return sendJson(res, { ok: true });
       }
       case '/api/remote/events': remote.addWindow(res); return undefined;     // commands from the phone, to the Prism window
+      case '/api/remote/tophone': {                 // the window steers the phone that streams (play / pause / next / seek / play a song / give the music back)
+        const b = await readBody(req);
+        return remote.toPhone(b) ? sendJson(res, { ok: true }) : sendErr(res, 409, 'No phone is streaming.');
+      }
+      case '/api/remote/viz': {                     // the window's visualiser analysis for the phones (binary, ~1.5 KB, about 20 a second while a phone watches)
+        const chunks = []; let n = 0;
+        for await (const d of req) { n += d.length; if (n > 8192) return sendErr(res, 413, 'too big'); chunks.push(d); }
+        remote.pushViz(Buffer.concat(chunks));
+        res.writeHead(204); return res.end();
+      }
       case '/api/reveal': {
         if (req.method !== 'POST') return sendErr(res, 405, 'POST only');
         const b = await readBody(req);
@@ -841,7 +851,7 @@ async function startServer(opts) {
     flushSync() { scrobbler.queue.saveNow(); lyrics.flush(); recap.cache.saveNow(); recap.histStore.saveNow(); paletteStore.saveNow(); library.flush(); covers.flush(); art.flush(); stateStore.saveNow(); settingsStore.saveNow(); },
     async close() {
       library.unwatch();
-      await remote.stop().catch(() => {}); remote.flush();
+      await remote.close().catch(() => {}); remote.flush();
       for (const r of sseClients) { try { r.end(); } catch (_) { /* ignore */ } }
       for (const x of streams.values()) x.close();
       await native.close().catch(() => {});
