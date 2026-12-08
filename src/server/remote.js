@@ -17,7 +17,7 @@ const { JsonStore } = require('./store');
 const TOKEN_DAYS = 60;
 const MAX_FAILS = 6, FAIL_WINDOW_MS = 60 * 1000;          // per address: this many wrong passwords a minute, then wait
 // Public files the remote page uses (the same colour engine and font as the Prism window: the phone gets exactly the same themes)
-const PUBLIC = { '/js/color.js': ['js/color.js', 'text/javascript; charset=utf-8'], '/fonts/montserrat-latin.woff2': ['fonts/montserrat-latin.woff2', 'font/woff2'], '/fonts/montserrat-latin-ext.woff2': ['fonts/montserrat-latin-ext.woff2', 'font/woff2'] };
+const PUBLIC = { '/js/color.js': ['js/color.js', 'text/javascript; charset=utf-8'], '/js/lyriclogic.js': ['js/lyriclogic.js', 'text/javascript; charset=utf-8'], '/fonts/montserrat-latin.woff2': ['fonts/montserrat-latin.woff2', 'font/woff2'], '/fonts/montserrat-latin-ext.woff2': ['fonts/montserrat-latin-ext.woff2', 'font/woff2'] };
 /** the window's colour settings, as theme.js styleOf() reads them (the phone builds the same theme from the same cover) */
 function lookOf(settings) {
   const a = (settings && settings.appearance) || {};
@@ -26,10 +26,32 @@ function lookOf(settings) {
   const LOOK = { flat: 'flat', pastel: 'pastel', glass: 'glass', frost: 'frost', liquid: 'flat' };
   const look = colors === 'mono' ? 'flat' : LOOK[a.look] || 'flat';
   const amt = Number(a.blurAmount), fade = Number(a.fade);
+  const ly = (settings && settings.lyrics) || {};
   return { colors, look, blur: colors !== 'mono' && a.blur === 'cover' ? 'cover' : 'off', blurAmount: amt === 0 || amt === 2 ? amt : 1, square: !!a.square,
-    autoLight: colors !== 'mono' && !!a.autoLight, fade: Number.isFinite(fade) && fade >= 0 && fade <= 3 ? fade : 0.6 };
+    autoLight: colors !== 'mono' && !!a.autoLight, fade: Number.isFinite(fade) && fade >= 0 && fade <= 3 ? fade : 0.6,
+    lyPast: ['dim', 'faint', 'bright'].includes(ly.past) ? ly.past : 'dim', lyFade: ly.fade !== false };       // how sung lyric lines look (Settings › Lyrics)
 }
-const COMMANDS = new Set(['playpause', 'play', 'pause', 'next', 'prev', 'stop', 'seek', 'volume', 'mute', 'order', 'playIndex', 'playTracks', 'enqueue']);
+/**
+ * Stream mode: can the phone play this file as it is? `can` = what the phone's browser says it plays (mp3, aac, alac, flac, vorbis, opus, wav).
+ * Returns that codec, or '' (then the phone gets a lossless WAV made by ffmpeg). Songs from a cue sheet, surround files and anything odd are always converted.
+ */
+function phoneCodec(t, can) {
+  if (!t || t.cue || t.sacd || (t.channels || 2) > 2) return '';
+  const ext = path.extname(t.path || '').toLowerCase(), c = t.codecName || '';
+  let k = '';
+  if (c === 'mp3' && ext === '.mp3') k = 'mp3';
+  else if (c === 'aac' && ['.m4a', '.m4b', '.mp4', '.aac'].includes(ext)) k = 'aac';
+  else if (c === 'alac' && ['.m4a', '.m4b', '.mp4'].includes(ext)) k = 'alac';
+  else if (c === 'flac' && ext === '.flac') k = 'flac';
+  else if (c === 'vorbis' && ['.ogg', '.oga'].includes(ext)) k = 'vorbis';
+  else if (c === 'opus' && ['.opus', '.ogg'].includes(ext)) k = 'opus';
+  else if (/^pcm_(s16le|s24le)$/.test(c) && ['.wav', '.wave'].includes(ext)) k = 'wav';
+  return k && can && can.has(k) ? k : '';
+}
+const QUEUE_MAX = 400;
+/** the phone's view of a song (rev: changes when the file does, for the cover colours) */
+const brief = (t) => ({ id: t.id, title: t.title || '', artist: t.artist || t.albumArtist || '', album: t.album || '', duration: t.duration || 0, rev: `${t.mtime || 0}` });
+const COMMANDS = new Set(['playpause', 'play', 'pause', 'next', 'prev', 'stop', 'seek', 'volume', 'mute', 'order', 'playIndex', 'playTracks', 'enqueue', 'handoff']);
 
 /** 'scrypt$<salt hex>$<hash hex>' for a password */
 function hashPassword(pw, salt = crypto.randomBytes(16)) {
@@ -58,19 +80,20 @@ function lanAddresses(ifaces = os.networkInterfaces()) {
 
 class RemoteService {
   /**
-   * @param o.dataDir, o.getSettings, o.library (get, list), o.coverFor(track, size) -> {buf, type} | null, o.uiDir (for remote.html), o.host ('0.0.0.0'; tests use 127.0.0.1)
+   * @param o.dataDir, o.getSettings, o.library (get, list), o.coverFor(track, size) -> {buf, type} | null, o.uiDir (for remote.html), o.host ('0.0.0.0'; tests use 127.0.0.1),
+   *   o.lyrics(track) -> lyrics as /api/lyrics gives them, o.audio(req, res, track, original) streams a song, o.played(track, startedSec) / o.nowPlaying(track) (stream mode)
    */
   constructor(o) {
     this.o = o;
     this.tokens = new JsonStore(path.join(o.dataDir, 'remote-tokens.json'), { v: 1, items: {} });
     this.tokens.load();
     this.server = null; this.port = 0; this.error = '';
-    this.state = { track: null, playing: false, position: 0, duration: 0, at: 0, volume: 1, muted: false, order: 'default', queue: [], index: -1, playlist: '' };
+    this.state = { track: null, playing: false, position: 0, duration: 0, at: 0, volume: 1, muted: false, order: 'default', queue: [], queueStart: 0, index: -1, playlist: '' };
     this.ui = new Set();               // event streams of Prism windows (commands go to them)
     this.fails = new Map();
     this.seq = 0;
   }
-  cfg() { return Object.assign({ enabled: false, port: 17614, passHash: '', control: true }, this.o.getSettings().remote || {}); }
+  cfg() { return Object.assign({ enabled: false, port: 17614, passHash: '', control: true, stream: true }, this.o.getSettings().remote || {}); }
 
   /** start / stop / move the listener to match the settings */
   async apply() {
@@ -110,7 +133,9 @@ class RemoteService {
       track: t ? { id: String(t.id || ''), title: String(t.title || ''), artist: String(t.artist || ''), album: String(t.album || ''), duration: Number(t.duration) || 0, hasCover: !!t.hasCover } : null,
       playing: !!st.playing, position: Number(st.position) || 0, at: Date.now(), volume: Math.max(0, Math.min(1, Number(st.volume))), muted: !!st.muted,
       order: String(st.order || 'default'), playlist: String(st.playlist || ''), index: Number.isInteger(st.index) ? st.index : -1,
-      queue: (Array.isArray(st.queue) ? st.queue : []).slice(0, 200).map((q) => ({ id: String(q.id || ''), title: String(q.title || ''), artist: String(q.artist || ''), duration: Number(q.duration) || 0 })),
+      // a window of the playlist around the song that plays (queueStart = where it starts in the playlist; index counts from the playlist's top)
+      queue: (Array.isArray(st.queue) ? st.queue : []).slice(0, QUEUE_MAX).map((q) => ({ id: String(q.id || ''), title: String(q.title || ''), artist: String(q.artist || ''), duration: Number(q.duration) || 0 })),
+      queueStart: Number.isInteger(st.queueStart) && st.queueStart > 0 ? st.queueStart : 0,
       seq: ++this.seq,
     };
   }
@@ -187,8 +212,9 @@ class RemoteService {
         const s = this.state;
         const pos = s.playing ? s.position + (Date.now() - s.at) / 1000 : s.position;
         const t = s.track && this.o.library.get(s.track.id);
-        return send(res, 200, Object.assign({}, s, { position: s.track ? Math.min(pos, s.track.duration || pos) : 0, windows: this.ui.size, control: c.control !== false,
-          appearance: lookOf(this.o.getSettings()), coverRev: t ? `${t.mtime || 0}` : '' }));
+        const queue = s.queue.map((x) => { const lt = this.o.library.get(x.id); return lt ? Object.assign(brief(lt), { title: x.title || lt.title || '', artist: x.artist }) : x; });
+        return send(res, 200, Object.assign({}, s, { queue, position: s.track ? Math.min(pos, s.track.duration || pos) : 0, windows: this.ui.size, control: c.control !== false,
+          stream: c.stream !== false, appearance: lookOf(this.o.getSettings()), coverRev: t ? `${t.mtime || 0}` : '' }));
       }
       case '/r/cmd': {
         if (req.method !== 'POST') return send(res, 405, { error: 'POST only' });
@@ -200,6 +226,13 @@ class RemoteService {
         if (b.cmd === 'volume') cmd.volume = Math.max(0, Math.min(1, Number(b.volume) || 0));
         if (b.cmd === 'order') cmd.order = String(b.order || '');
         if (b.cmd === 'playIndex') cmd.index = Math.max(0, Math.floor(Number(b.index) || 0));
+        if (b.cmd === 'handoff') {                 // the phone gives the music back: { ids, index, position, play, plIndex (the same song's place in the window's playlist, if it came from there) }
+          cmd.ids = (Array.isArray(b.ids) ? b.ids : []).slice(0, 2000).filter((id) => typeof id === 'string' && this.o.library.get(id));
+          if (!cmd.ids.length) return send(res, 400, { error: 'no songs' });
+          cmd.index = Math.max(0, Math.min(cmd.ids.length - 1, Math.floor(Number(b.index) || 0)));
+          cmd.position = Math.max(0, Number(b.position) || 0); cmd.play = b.play !== false;
+          if (Number.isInteger(b.plIndex) && b.plIndex >= 0) cmd.plIndex = b.plIndex;
+        }
         if (b.cmd === 'playTracks' || b.cmd === 'enqueue') {
           cmd.ids = (Array.isArray(b.ids) ? b.ids : []).slice(0, 500).filter((id) => typeof id === 'string' && this.o.library.get(id));
           if (!cmd.ids.length) return send(res, 400, { error: 'no songs' });
@@ -214,7 +247,7 @@ class RemoteService {
         const out = [];
         for (const t of this.o.library.list()) {
           const hay = `${t.title || ''} ${t.artist || ''} ${t.albumArtist || ''} ${t.album || ''}`.toLowerCase();
-          if (words.every((w) => hay.includes(w))) { out.push({ id: t.id, title: t.title, artist: t.artist || t.albumArtist || '', album: t.album || '', duration: t.duration || 0 }); if (out.length >= 150) break; }
+          if (words.every((w) => hay.includes(w))) { out.push(brief(t)); if (out.length >= 150) break; }
         }
         return send(res, 200, { tracks: out });
       }
@@ -237,6 +270,34 @@ class RemoteService {
         if (!t || !this.o.backdrop) { res.writeHead(404); return res.end(); }
         return this.o.backdrop(req, res, t, q);
       }
+      case '/r/lyrics': {                          // the song's lyrics, exactly as the window shows them (same sources, same per-song timing)
+        const t = this.o.library.get(q.get('id') || '');
+        if (!t) return send(res, 404, { error: 'unknown track' });
+        if (!this.o.lyrics) return send(res, 200, { found: false });
+        return send(res, 200, await this.o.lyrics(t, { refresh: q.get('refresh') === '1' }));
+      }
+      case '/r/tracks': {                          // songs by id (stream mode fills in what it needs to play them)
+        const ids = String(q.get('ids') || '').split(',').filter(Boolean).slice(0, 500);
+        return send(res, 200, { tracks: ids.map((id) => this.o.library.get(id)).filter(Boolean).map(brief) });
+      }
+      case '/r/audio': {                           // stream mode: the song itself for the phone to play (the token comes in the address: <audio> cannot send headers)
+        if (c.stream === false) return send(res, 403, { error: 'Streaming to phones is off (Settings › Connect).' });
+        const t = this.o.library.get(q.get('id') || '');
+        if (!t || !this.o.audio) return send(res, 404, { error: 'unknown track' });
+        if (t.sacd) return send(res, 415, { error: 'Songs from an SACD image can only play on the PC.' });
+        const can = new Set(String(q.get('can') || '').split(',').filter(Boolean));
+        return this.o.audio(req, res, t, q.get('orig') !== '0' && !!phoneCodec(t, can));
+      }
+      case '/r/nowplaying': case '/r/played': {    // stream mode: what the phone plays counts like a play on the PC (play count, history, scrobbling)
+        if (req.method !== 'POST') return send(res, 405, { error: 'POST only' });
+        if (c.stream === false) return send(res, 403, { error: 'Streaming to phones is off (Settings › Connect).' });
+        const b = await body(req);
+        const t = this.o.library.get(String(b.id || ''));
+        if (!t) return send(res, 404, { error: 'unknown track' });
+        if (p === '/r/nowplaying') { if (this.o.nowPlaying) this.o.nowPlaying(t); return send(res, 200, { ok: true }); }
+        const started = Math.floor(Number(b.started) || Date.now() / 1000);
+        return send(res, 200, { ok: true, stats: this.o.played ? this.o.played(t, Math.min(started, Math.floor(Date.now() / 1000))) : null });
+      }
       case '/r/logout': { const items = this.tokens.get().items; for (const k of Object.keys(items)) if (items[k] === tok) delete items[k]; this.tokens.saveSoon(); return send(res, 200, { ok: true }); }
       default: return send(res, 404, { error: 'not found' });
     }
@@ -258,4 +319,4 @@ function body(req, max = 256 * 1024) {
   });
 }
 
-module.exports = { RemoteService, hashPassword, checkPassword, lanAddresses };
+module.exports = { RemoteService, hashPassword, checkPassword, lanAddresses, phoneCodec, lookOf };

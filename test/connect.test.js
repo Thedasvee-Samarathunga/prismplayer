@@ -176,3 +176,97 @@ test('remote server: off until a password is set; login (rate limited), state fr
     ctrl.abort();
   } finally { await app.close(); }
 });
+
+test('phone stream: which files the phone gets as they are (else a lossless WAV); the lyric settings travel with the colours', () => {
+  const { phoneCodec, lookOf } = require('../src/server/remote');
+  const can = new Set(['mp3', 'aac', 'flac', 'wav']);
+  assert.equal(phoneCodec({ path: 'a.mp3', codecName: 'mp3', channels: 2 }, can), 'mp3');
+  assert.equal(phoneCodec({ path: 'a.flac', codecName: 'flac', channels: 2 }, can), 'flac');
+  assert.equal(phoneCodec({ path: 'a.m4a', codecName: 'alac', channels: 2 }, can), '', 'ALAC only where the phone says it plays it');
+  assert.equal(phoneCodec({ path: 'a.m4a', codecName: 'alac', channels: 2 }, new Set(['alac'])), 'alac');
+  assert.equal(phoneCodec({ path: 'a.flac', codecName: 'flac', channels: 6 }, can), '', 'surround: converted to stereo');
+  assert.equal(phoneCodec({ path: 'a.flac', codecName: 'flac', channels: 2, cue: true }, can), '', 'a song from a cue sheet is a part of the file');
+  assert.equal(phoneCodec({ path: 'a.wv', codecName: 'wavpack', channels: 2 }, can), '');
+  assert.equal(phoneCodec({ path: 'a.dsf', codecName: 'dsd_lsbf_planar', channels: 2 }, can), '');
+  assert.equal(phoneCodec({ path: 'a.wav', codecName: 'pcm_f32le', channels: 2 }, can), '', 'float WAV: not every phone');
+  assert.deepEqual([lookOf({ lyrics: { past: 'bright', fade: false } }).lyPast, lookOf({ lyrics: { past: 'bright', fade: false } }).lyFade], ['bright', false]);
+  assert.deepEqual([lookOf({}).lyPast, lookOf({}).lyFade], ['dim', true]);
+  const ff = require('../src/server/ffmpeg');
+  assert.equal(ff.transcodePlan({ codecName: 'flac', sampleRate: 192000, channels: 2, bits: 24, duration: 1 }, { maxRate: 96000 }).rate, 96000);
+  assert.equal(ff.transcodePlan({ codecName: 'flac', sampleRate: 176400, channels: 2, bits: 24, duration: 1 }, { maxRate: 96000 }).rate, 88200);
+  assert.equal(ff.transcodePlan({ codecName: 'dsd_lsbf_planar', sampleRate: 2822400, channels: 2, duration: 1 }, { maxRate: 96000 }).rate, 88200);
+  assert.equal(ff.transcodePlan({ codecName: 'flac', sampleRate: 192000, channels: 2, bits: 24, duration: 1 }).rate, 192000, 'the window keeps 192 kHz');
+});
+
+test('phone: lyrics, stream mode (the file itself or a WAV, both seekable), plays counted, handoff back to the PC, stream switch', async () => {
+  const { startServer } = require('../src/server');
+  const music = path.join(tmp('m'), 'm'); fs.mkdirSync(music, { recursive: true });
+  execFileSync('ffmpeg', ['-v', 'error', '-y', '-f', 'lavfi', '-i', 'sine=frequency=300:duration=3', '-metadata', 'title=Paper Moon', '-metadata', 'artist=The Lantern Club', path.join(music, 'a.mp3')]);
+  execFileSync('ffmpeg', ['-v', 'error', '-y', '-f', 'lavfi', '-i', 'sine=frequency=500:duration=3:sample_rate=48000', '-c:a', 'flac', '-metadata', 'title=River Glass', '-metadata', 'artist=The Lantern Club', path.join(music, 'b.flac')]);
+  fs.writeFileSync(path.join(music, 'a.lrc'), '[00:00.50]First light\n[00:01.80]Second line\n');
+  const app = await startServer({ dataDir: tmp('data'), port: 0, autoScan: false, audioHelper: null, remoteHost: '127.0.0.1' });
+  const L = (u, b, m = b ? 'POST' : 'GET') => fetch(app.url + u, { method: m, headers: { 'Content-Type': 'application/json' }, body: b ? JSON.stringify(b) : undefined }).then(async (r) => Object.assign(await r.json(), { _s: r.status }));
+  try {
+    const added = await L('/api/library/add', { paths: [music] });
+    const a = added.tracks.find((x) => x.title === 'Paper Moon'), b = added.tracks.find((x) => x.title === 'River Glass');
+    await L('/api/settings', { remote: { enabled: true, port: 0 }, lyrics: { online: false } }, 'PUT');
+    await L('/api/remote/password', { password: 'lantern-light' });
+    const R = 'http://127.0.0.1:' + app.remote.port;
+    const { token } = await (await fetch(R + '/r/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ password: 'lantern-light' }) })).json();
+    const H = { Authorization: 'Bearer ' + token };
+    const get = (u, h = {}) => fetch(R + u, { headers: Object.assign({}, H, h) });
+    const post = (u, body) => fetch(R + u, { method: 'POST', headers: Object.assign({ 'Content-Type': 'application/json' }, H), body: JSON.stringify(body) });
+    // lyrics: the same answer as the window's (here: the .lrc beside the song), the timing helpers are public like color.js
+    assert.equal((await fetch(R + `/r/lyrics?id=${a.id}`)).status, 401);
+    const ly = await (await get(`/r/lyrics?id=${a.id}`)).json();
+    assert.deepEqual([ly.found, ly.synced, ly.lines.filter((l) => l.text).map((l) => l.text)], [true, true, ['First light', 'Second line']]);
+    assert.ok(Math.abs(ly.lines.find((l) => l.text === 'First light').t - 0.5) < 0.01);
+    assert.equal((await get(`/r/lyrics?id=${b.id}`).then((r) => r.json())).found, false);
+    const ll = await fetch(R + '/js/lyriclogic.js'); assert.equal(ll.status, 200); assert.match(await ll.text(), /export function indexAt/);
+    // the window's state: a window of the playlist, with each song's rev for the colours
+    await L('/api/remote/state', { track: { id: b.id, title: 'River Glass', duration: 3 }, playing: true, position: 1, index: 151, queueStart: 150, playlist: 'Big', queue: [{ id: a.id, title: 'Paper Moon' }, { id: b.id, title: 'River Glass' }] }, 'PUT');
+    const st = await (await get('/r/state')).json();
+    assert.deepEqual([st.queueStart, st.index, st.queue.length, st.stream], [150, 151, 2, true]);
+    assert.ok(st.queue[1].rev && st.queue[1].rev !== '0', 'rev for the cover colours');
+    // stream: an mp3 the phone plays as it is (Range works: seeking)
+    let r = await get(`/r/audio?id=${a.id}&can=mp3,flac`);
+    assert.equal(r.status, 200); assert.equal(r.headers.get('content-type'), 'audio/mpeg');
+    assert.equal(Number(r.headers.get('content-length')), fs.statSync(path.join(music, 'a.mp3')).size); await r.arrayBuffer();
+    r = await get(`/r/audio?id=${a.id}&can=mp3`, { Range: 'bytes=100-199' });
+    assert.equal(r.status, 206); assert.equal((await r.arrayBuffer()).byteLength, 100);
+    // a FLAC the phone says it cannot play (or orig=0 after the phone failed): a WAV of the exact length, seekable
+    r = await get(`/r/audio?id=${b.id}&can=mp3&t=${token}`, { Authorization: '' });
+    assert.equal(r.status, 200, 'the token in the address works (<audio> sends no headers)'); assert.equal(r.headers.get('content-type'), 'audio/wav');
+    const wav = Buffer.from(await r.arrayBuffer());
+    assert.equal(wav.toString('ascii', 0, 4), 'RIFF'); assert.equal(wav.readUInt32LE(24), 48000);
+    assert.equal(wav.length, Number(r.headers.get('content-length')));
+    r = await get(`/r/audio?id=${b.id}&can=flac`); assert.equal(r.headers.get('content-type'), 'audio/flac'); await r.arrayBuffer();
+    r = await get(`/r/audio?id=${b.id}&can=flac&orig=0`); assert.equal(r.headers.get('content-type'), 'audio/wav'); await r.arrayBuffer();
+    r = await get(`/r/audio?id=${b.id}&can=mp3`, { Range: 'bytes=44-1043' });
+    assert.equal(r.status, 206); assert.equal((await r.arrayBuffer()).byteLength, 1000);
+    // what the phone plays counts like a play on the PC
+    assert.equal((await post('/r/nowplaying', { id: a.id })).status, 200);
+    const pl = await (await post('/r/played', { id: a.id, started: Math.floor(Date.now() / 1000) - 5 })).json();
+    assert.equal(pl.ok, true); assert.equal(pl.stats.plays, 1);
+    const hist = await L('/api/stats/history');
+    assert.equal(hist.plays.filter((p) => p[0] === a.id || p.id === a.id).length, 1);
+    assert.equal((await post('/r/played', { id: 'nope' })).status, 404);
+    // handoff: the phone gives the music back (only known songs; the index stays inside the list)
+    const ctrl = new AbortController();
+    const ev = await fetch(app.url + '/api/remote/events', { signal: ctrl.signal });
+    const reader = ev.body.getReader(); let text = '';
+    const readUntil = async (re) => { const end = Date.now() + 3000; while (!re.test(text) && Date.now() < end) { const { value } = await reader.read(); text += Buffer.from(value).toString(); } return re.test(text); };
+    await readUntil(/hello/);
+    assert.equal((await post('/r/cmd', { cmd: 'handoff', ids: ['x'] })).status, 400);
+    assert.equal((await post('/r/cmd', { cmd: 'handoff', ids: [a.id, 'x', b.id], index: 9, position: 1.5, play: true, plIndex: 151 })).status, 200);
+    assert.ok(await readUntil(/handoff/));
+    const c = text.split('\n').filter((l) => l.startsWith('data: ')).map((l) => JSON.parse(l.slice(6))).find((x) => x.cmd === 'handoff');
+    assert.deepEqual(c, { cmd: 'handoff', ids: [a.id, b.id], index: 1, position: 1.5, play: true, plIndex: 151 });
+    ctrl.abort();
+    // streaming switched off in Prism: no audio, no plays, the state says so
+    await L('/api/settings', { remote: { stream: false } }, 'PUT');
+    assert.equal((await get(`/r/audio?id=${a.id}&can=mp3`)).status, 403);
+    assert.equal((await post('/r/played', { id: a.id })).status, 403);
+    assert.equal((await (await get('/r/state')).json()).stream, false);
+  } finally { await app.close(); }
+});

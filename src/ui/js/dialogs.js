@@ -554,6 +554,7 @@ export function settingsDialog({ onFoldersChanged, tab: startTab } = {}) {
       <label class="check"><input type="checkbox" id="rm-on"> Turn on the phone remote</label>
       <div class="field"><label for="rm-port">Port</label><input id="rm-port" type="number" min="1024" max="65535" step="1" style="width:120px"></div>
       <label class="check"><input type="checkbox" id="rm-ctl"> The phone may control playback (off: it can only see what is playing)</label>
+      <label class="check"><input type="checkbox" id="rm-str"> The phone may play songs itself (Stream mode: your music, streamed from this PC over the Wi-Fi)</label>
       <div id="rm-info" class="note" style="margin-top:8px"></div>
       <div style="display:flex;gap:8px;margin-top:6px"><button class="btn" id="rm-out" type="button">Disconnect all phones</button></div>
       <p class="note">The first time, Windows asks whether Prism may use the network: allow <b>private networks</b>. The connection on your Wi-Fi is not encrypted (plain http), so use it at home, not on public Wi-Fi.</p>`;
@@ -579,9 +580,9 @@ export function settingsDialog({ onFoldersChanged, tab: startTab } = {}) {
     }
     dstat();
     // remote
-    const r = Object.assign({ enabled: false, port: 17614, passHash: '', control: true }, S.settings.remote || {});
-    const ron = q_('#rm-on'), port = q_('#rm-port'), ctl = q_('#rm-ctl'), pw = q_('#rm-pw'), info = q_('#rm-info');
-    ron.checked = !!r.enabled; port.value = r.port || 17614; ctl.checked = r.control !== false;
+    const r = Object.assign({ enabled: false, port: 17614, passHash: '', control: true, stream: true }, S.settings.remote || {});
+    const ron = q_('#rm-on'), port = q_('#rm-port'), ctl = q_('#rm-ctl'), str = q_('#rm-str'), pw = q_('#rm-pw'), info = q_('#rm-info');
+    ron.checked = !!r.enabled; port.value = r.port || 17614; ctl.checked = r.control !== false; str.checked = r.stream !== false;
     async function paintInfo() {
       let i; try { i = await api.get('/api/remote/info'); } catch (e) { info.textContent = e.message; return; }
       if (!document.body.contains(info)) return;
@@ -602,6 +603,7 @@ export function settingsDialog({ onFoldersChanged, tab: startTab } = {}) {
     ron.addEventListener('change', () => rsave({ enabled: ron.checked }));
     port.addEventListener('change', () => { const n = Math.round(Number(port.value)); if (!(n >= 1024 && n <= 65535)) { port.value = r.port; return; } rsave({ port: n }); });
     ctl.addEventListener('change', () => rsave({ control: ctl.checked }));
+    str.addEventListener('change', () => rsave({ stream: str.checked }));
     q_('#rm-out').addEventListener('click', async () => { await api.post('/api/remote/logout-all', {}); toast('Every phone has to type the password again.', { ms: 2400 }); paintInfo(); });
     paintInfo();
   }

@@ -1,3 +1,18 @@
+Prism 2.3.0: lyrics and Stream mode on the phone. Copy these files over the repo and commit.
+- Lyrics on the phone, as in the window: tap "Lyrics" on the cover (the cover darkens and blurs, the lines scroll and light up in time), or the
+  corner button for full-screen lyrics. Same lyrics, sources, per-song timing, colours and "sung lines" look as the window. Tap a line to jump there.
+- Remote | Stream switch at the top of the phone page. Remote controls Prism on the PC, as before. Stream plays the songs on the phone itself,
+  streamed from the PC over the Wi-Fi: switching takes the PC's playlist and carries on from the same second (the PC pauses); switching back hands
+  the song and position to the PC (in its playlist when it came from there, otherwise in a playlist called "From phone").
+- Stream mode: the phone gets the file as it is when its browser plays it (MP3, AAC, FLAC, Ogg, Opus, WAV; ALAC where the phone can), otherwise a
+  lossless WAV made on the PC (stereo, up to 96 kHz: DSD, WavPack, APE, cue-sheet songs, surround...). Seeking works in both. Lock-screen controls
+  and cover. Its own playlist, play order and search (tap = play now, + = add). Plays count in Prism's play history and are scrobbled like on the PC.
+  The phone remembers its list and place.
+- Settings > Connect: "The phone may play songs itself (Stream mode)" (on by default; off = only Remote).
+- Remote server: new routes /r/lyrics, /r/audio, /r/tracks, /r/nowplaying, /r/played (all need the remote login; /r/audio takes the token in the
+  address because <audio> cannot send headers), /js/lyriclogic.js public like color.js. The window sends up to 400 songs around the one that plays
+  (was the first 200), and takes a new 'handoff' command.
+
 Prism 2.2.1: the phone remote wears Prism's colours. Copy these files over the repo and commit.
 - The phone page is coloured exactly like the Prism window: the cover of the song that plays, the window's colour mode (album / vivid / super vivid /
   black & white), its look (Flat, Frosted glass, Pastel, Frosted pastel, and the light look for bright covers), square corners, the colour fade speed,

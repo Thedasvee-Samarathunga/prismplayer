@@ -45,21 +45,61 @@
   /* player */
   #app { flex: 1; display: flex; flex-direction: column; min-height: 0; gap: 10px; }
   #left { display: flex; flex-direction: column; }
-  #now { padding: 18px 18px 14px; display: flex; flex-direction: column; align-items: center; gap: 12px; }
-  #cover { width: min(70vw, 320px); aspect-ratio: 1; border-radius: 14px; background: var(--panel2) center / cover no-repeat; box-shadow: 0 18px 50px rgba(0,0,0,.45); }
+  #now { padding: 14px 18px 14px; display: flex; flex-direction: column; align-items: center; gap: 12px; }
+  /* Remote | Stream */
+  #modes { width: 100%; display: flex; gap: 3px; padding: 3px; border-radius: 12px; background: var(--panel2); }
+  #modes button { flex: 1; padding: 8px 6px; border-radius: 9px; font-weight: 700; font-size: 14px; color: var(--dim); transition: background-color .2s, color .2s; }
+  #modes button.on { background: var(--accent); color: var(--on-accent); }
+  #modehint { color: var(--dim); font-size: 12px; font-weight: 600; margin-top: -6px; text-align: center; }
+  /* the cover, with the lyrics over it exactly as in the Prism window (darkened, blurred cover + shade + lines) */
+  #cover-wrap { position: relative; width: min(70vw, 320px); aspect-ratio: 1; border-radius: 14px; overflow: hidden; background: var(--panel2); box-shadow: 0 18px 50px rgba(0,0,0,.45); transition: width .35s ease; }
+  #cover { position: absolute; inset: 0; background: center / cover no-repeat; transition: filter .45s ease, transform .45s ease; }
+  #cover-shade { position: absolute; inset: 0; background: var(--cover-shade-bg); opacity: 0; transition: opacity .35s ease; pointer-events: none; }
+  #cover-lyrics { position: absolute; inset: 0; opacity: 0; pointer-events: none; transition: opacity .35s ease; --ly-size: 16px;
+    -webkit-mask-image: linear-gradient(transparent 0, #000 16%, #000 84%, transparent 100%); mask-image: linear-gradient(transparent 0, #000 16%, #000 84%, transparent 100%); }
+  #cover-wrap.lyr-on { width: min(100%, 62vh); background: var(--ly-bg); }
+  #cover-wrap.lyr-on #cover { filter: var(--cover-lyr-filter); transform: scale(1.2); }
+  #cover-wrap.lyr-on #cover-shade { opacity: 1; }
+  #cover-wrap.lyr-on #cover-lyrics { opacity: 1; pointer-events: auto; }
+  .cv-btn { position: absolute; z-index: 2; display: inline-flex; align-items: center; gap: 6px; padding: 7px 11px; border-radius: 99px; font-size: 13px; font-weight: 700;
+    background: color-mix(in srgb, var(--ly-bg) 62%, transparent); color: var(--ly-fg); border: 1px solid color-mix(in srgb, var(--ly-fg) 22%, transparent); }
+  .cv-btn svg { width: 16px; height: 16px; fill: currentColor; }
+  #lyr-btn { right: 10px; bottom: 10px; }
+  #lyr-btn.on { background: var(--ly-fg); color: var(--ly-bg); }
+  #lyr-full { right: 10px; top: 10px; padding: 7px; display: none; }
+  #cover-wrap.lyr-on #lyr-full { display: inline-flex; }
+  /* the lyrics view (same rules as the window's app.css) */
+  .ly { overflow-y: auto; overflow-x: hidden; scrollbar-width: none; height: 100%; -webkit-overflow-scrolling: touch; }
+  .ly::-webkit-scrollbar { display: none; }
+  .ly-in { position: relative; padding: 0 18px; }
+  .ly-spacer { height: 40%; }
+  .ly-line { font-size: var(--ly-size, 15px); font-weight: 700; line-height: 1.32; padding: 5px 0; color: var(--ly-dim); transition: color .25s ease; overflow-wrap: anywhere; }
+  .ly-line.timed { cursor: pointer; }
+  .ly-line.cur { color: var(--ly-fg); font-weight: 800; }
+  .ly-line.plain { color: var(--ly-fg); font-weight: 600; }
+  .ly-line.gap { height: 0.9em; padding: 0; }
+  html[data-ly-past="faint"] .ly-line.timed.past { opacity: .5; }
+  html[data-ly-past="bright"] .ly-line.timed.past { color: var(--ly-fg); opacity: .82; }
+  html[data-ly-fade="1"] .ly-line { transition: color .55s ease, opacity .55s ease; }
+  html[data-ly-fade="0"] .ly-line { transition: none; }
+  .ly-msg { display: flex; flex-direction: column; gap: 8px; align-items: flex-start; padding: 30% 22px 0; line-height: 1.5; color: var(--ly-dim); }
+  .ly-msg b { color: var(--ly-fg); font-size: calc(var(--ly-size, 15px) * 1.15); }
+  .ly-msg span { font-size: calc(var(--ly-size, 15px) * .8); font-weight: 600; }
+  .ly-msg .ly-retry { margin-top: 4px; padding: 8px 14px; border-radius: 10px; font-weight: 700; font-size: 14px; background: color-mix(in srgb, var(--ly-bg) 70%, transparent); color: var(--ly-fg); border: 1px solid color-mix(in srgb, var(--ly-fg) 30%, transparent); }
+  .ly-src { padding: 14px 0 0; color: var(--ly-dim); font-size: 11.5px; font-weight: 600; }
   #meta { text-align: center; width: 100%; }
   #title { font-size: 20px; font-weight: 800; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   #artist { color: var(--dim); font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  #bar { width: 100%; display: flex; align-items: center; gap: 10px; font-size: 12px; color: var(--dim); font-variant-numeric: tabular-nums; }
-  #seek { flex: 1; height: 28px; position: relative; touch-action: none; }
-  #seek::before { content: ""; position: absolute; left: 0; right: 0; top: 12px; height: 4px; border-radius: 2px; background: var(--panel2); }
-  #fill { position: absolute; left: 0; top: 12px; height: 4px; border-radius: 2px; background: var(--grad); width: 0; }
-  #knob { position: absolute; top: 7px; width: 14px; height: 14px; margin-left: -7px; border-radius: 50%; background: var(--accent); left: 0; box-shadow: 0 1px 4px rgba(0,0,0,.3); }
+  .bar { width: 100%; display: flex; align-items: center; gap: 10px; font-size: 12px; color: var(--dim); font-variant-numeric: tabular-nums; }
+  .sk { flex: 1; height: 28px; position: relative; touch-action: none; }
+  .sk::before { content: ""; position: absolute; left: 0; right: 0; top: 12px; height: 4px; border-radius: 2px; background: var(--panel2); }
+  .sk .fill { position: absolute; left: 0; top: 12px; height: 4px; border-radius: 2px; background: var(--grad); width: 0; }
+  .sk .knob { position: absolute; top: 7px; width: 14px; height: 14px; margin-left: -7px; border-radius: 50%; background: var(--accent); left: 0; box-shadow: 0 1px 4px rgba(0,0,0,.3); }
   #ctl { display: flex; align-items: center; justify-content: center; gap: 20px; }
   #ctl button { width: 52px; height: 52px; display: grid; place-items: center; border-radius: 50%; transition: background-color .15s; }
   #ctl button:active { background: var(--panel2); }
   #ctl #play { width: 70px; height: 70px; background: var(--accent); color: var(--on-accent); box-shadow: 0 8px 24px color-mix(in srgb, var(--accent) 35%, transparent); }
-  #ctl svg { width: 26px; height: 26px; fill: currentColor; }
+  #ctl svg, #fs-ctl svg { width: 26px; height: 26px; fill: currentColor; }
   #ctl #play svg { width: 32px; height: 32px; }
   #ctl .small svg { width: 21px; height: 21px; }
   #ctl .small { color: var(--dim); }
@@ -84,7 +124,29 @@
   #sbox { padding: 12px 14px; position: sticky; top: 0; background: var(--panel-bg); }
   .note { color: var(--dim); padding: 18px; text-align: center; font-size: 14px; }
   #warn { background: var(--accent2); color: var(--on-accent2); padding: 8px 14px; font-size: 13px; font-weight: 600; text-align: center; border-radius: var(--r) var(--r) 0 0; }
-  #toast { position: fixed; left: 50%; bottom: calc(18px + env(safe-area-inset-bottom)); transform: translateX(-50%); background: var(--menu-bg); color: var(--fg); border: 1px solid var(--border); padding: 10px 16px; border-radius: 12px; font-size: 14px; box-shadow: 0 10px 30px rgba(0,0,0,.4); }
+  #toast { position: fixed; z-index: 60; left: 50%; bottom: calc(18px + env(safe-area-inset-bottom)); transform: translateX(-50%); width: max-content; max-width: 92vw; background: var(--menu-bg); color: var(--fg); border: 1px solid var(--border); padding: 10px 16px; border-radius: 12px; font-size: 14px; box-shadow: 0 10px 30px rgba(0,0,0,.4); }
+  /* fullscreen lyrics (as the window's fullscreen lyrics, laid out for a phone held upright) */
+  #fs { position: fixed; inset: 0; z-index: 40; display: flex; flex-direction: column; background: #000; color: var(--ly-fg); }
+  #fs[hidden] { display: none; }
+  #fs .fs-bg { position: absolute; inset: -40px; background: var(--ly-bg) center / cover no-repeat; }
+  #fs .fs-scrim { position: absolute; inset: 0; background: linear-gradient(180deg, var(--fs-scrim) 0, var(--fs-scrim) 100%); }
+  .fs-top { position: relative; display: flex; align-items: center; gap: 12px; padding: calc(env(safe-area-inset-top) + 16px) 18px 6px; }
+  #fs-cover { width: 56px; height: 56px; border-radius: 10px; background: center / cover no-repeat; box-shadow: 0 8px 24px rgba(0,0,0,.55); flex: 0 0 56px; }
+  .fs-meta { flex: 1; min-width: 0; }
+  #fs-title { font-size: 17px; font-weight: 800; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  #fs-artist { color: var(--ly-accent); font-weight: 700; font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  #fs-close { width: 42px; height: 42px; border-radius: 50%; display: grid; place-items: center; background: color-mix(in srgb, var(--ly-bg) 70%, transparent); color: var(--ly-fg); flex: 0 0 42px; }
+  #fs-close svg { width: 22px; height: 22px; fill: currentColor; }
+  #fs-lyrics { position: relative; flex: 1; min-height: 0; margin: 0 4px; --ly-size: clamp(22px, 6.6vw, 36px);
+    -webkit-mask-image: linear-gradient(transparent 0, #000 12%, #000 86%, transparent 100%); mask-image: linear-gradient(transparent 0, #000 12%, #000 86%, transparent 100%); }
+  .fs-bottom { position: relative; padding: 4px 18px calc(env(safe-area-inset-bottom) + 16px); display: flex; flex-direction: column; gap: 6px; }
+  #fs .bar { color: var(--ly-dim); }
+  #fs .sk::before { background: color-mix(in srgb, var(--ly-fg) 22%, transparent); }
+  #fs .sk .fill { background: var(--ly-fg); }
+  #fs .sk .knob { background: var(--ly-fg); }
+  #fs-ctl { display: flex; justify-content: center; gap: 28px; }
+  #fs-ctl button { width: 56px; height: 56px; display: grid; place-items: center; border-radius: 50%; color: var(--ly-fg); }
+  #fs-ctl #fs-play { background: var(--ly-fg); color: var(--ly-bg); }
   @media (min-width: 760px) and (min-height: 500px) {
     #app { flex-direction: row; }
     #left { width: 50%; justify-content: center; }
@@ -106,13 +168,21 @@
   <div id="left" class="panel">
     <div id="warn" hidden></div>
     <div id="now">
-      <div id="cover" role="img" aria-label="Album cover"></div>
+      <div id="modes" role="tablist" aria-label="Where the music plays"><button data-mode="remote" role="tab">Remote</button><button data-mode="stream" role="tab">Stream</button></div>
+      <div id="modehint"></div>
+      <div id="cover-wrap">
+        <div id="cover" role="img" aria-label="Album cover"></div>
+        <div id="cover-shade"></div>
+        <div id="cover-lyrics"></div>
+        <button class="cv-btn" id="lyr-full" aria-label="Lyrics full screen"><svg viewBox="0 0 24 24"><path d="M4 4h6v2H6v4H4zm10 0h6v6h-2V6h-4zM4 14h2v4h4v2H4zm14 0h2v6h-6v-2h4z"/></svg></button>
+        <button class="cv-btn" id="lyr-btn" aria-pressed="false"><svg viewBox="0 0 24 24"><path d="M4 6h12v2H4zm0 4h16v2H4zm0 4h10v2H4zm13.5 0a2.5 2.5 0 1 0 0 5 2.5 2.5 0 0 0 0-5zM20 4v11h-2V4z"/></svg><span>Lyrics</span></button>
+      </div>
       <div id="meta"><div id="title">Nothing playing</div><div id="artist">&nbsp;</div></div>
-      <div id="bar"><span id="pos">0:00</span><div id="seek" role="slider" aria-label="Position" tabindex="0"><div id="fill"></div><div id="knob"></div></div><span id="dur">0:00</span></div>
+      <div class="bar"><span id="pos">0:00</span><div class="sk" id="seek" role="slider" aria-label="Position" tabindex="0"><div class="fill"></div><div class="knob"></div></div><span id="dur">0:00</span></div>
       <div id="ctl">
         <button class="small" id="order" aria-label="Play order"><svg viewBox="0 0 24 24"><path d="M4 7h11l-2.5-2.5L14 3l5 5-5 5-1.5-1.5L15 9H4zM20 17H9l2.5 2.5L10 21l-5-5 5-5 1.5 1.5L9 15h11z"/></svg></button>
         <button id="prev" aria-label="Previous"><svg viewBox="0 0 24 24"><path d="M6 5h2v14H6zm3.5 7L19 5v14z"/></svg></button>
-        <button id="play" aria-label="Play or pause"><svg viewBox="0 0 24 24"><path id="pp" d="M8 5v14l11-7z"/></svg></button>
+        <button id="play" aria-label="Play or pause"><svg viewBox="0 0 24 24"><path class="pp" d="M8 5v14l11-7z"/></svg></button>
         <button id="next" aria-label="Next"><svg viewBox="0 0 24 24"><path d="M16 5h2v14h-2zM5 5l9.5 7L5 19z"/></svg></button>
         <button class="small" id="stop" aria-label="Stop"><svg viewBox="0 0 24 24"><path d="M6 6h12v12H6z"/></svg></button>
       </div>
@@ -127,15 +197,30 @@
     </div>
   </div>
 </div>
+<div id="fs" hidden>
+  <div class="fs-bg"></div><div class="fs-scrim"></div>
+  <div class="fs-top"><div id="fs-cover"></div><div class="fs-meta"><div id="fs-title"></div><div id="fs-artist"></div></div><button id="fs-close" aria-label="Close"><svg viewBox="0 0 24 24"><path d="M6.4 5 12 10.6 17.6 5 19 6.4 13.4 12l5.6 5.6-1.4 1.4-5.6-5.6L6.4 19 5 17.6 10.6 12 5 6.4z"/></svg></button></div>
+  <div id="fs-lyrics"></div>
+  <div class="fs-bottom">
+    <div class="bar"><span id="fs-pos">0:00</span><div class="sk" id="fs-seek" role="slider" aria-label="Position" tabindex="0"><div class="fill"></div><div class="knob"></div></div><span id="fs-dur">0:00</span></div>
+    <div id="fs-ctl">
+      <button id="fs-prev" aria-label="Previous"><svg viewBox="0 0 24 24"><path d="M6 5h2v14H6zm3.5 7L19 5v14z"/></svg></button>
+      <button id="fs-play" aria-label="Play or pause"><svg viewBox="0 0 24 24"><path class="pp" d="M8 5v14l11-7z"/></svg></button>
+      <button id="fs-next" aria-label="Next"><svg viewBox="0 0 24 24"><path d="M16 5h2v14h-2zM5 5l9.5 7L5 19z"/></svg></button>
+    </div>
+  </div>
+</div>
+<audio id="audio" preload="auto" playsinline></audio>
 <div id="toast" hidden></div>
 <script type="module">
 
 // ---- colours: the same engine as the Prism window (color.js, served by Prism), the window's colour settings, the cover of the song that plays
 import { buildTheme, defaultTheme, extractPalette, toHex, lookFor } from '/js/color.js';
+import { indexAt, stateOf, sourceLabel } from '/js/lyriclogic.js';
 const CSS_VAR = { bg: '--bg', bg2: '--bg2', panel: '--panel', panel2: '--panel2', border: '--border', fg: '--fg', dim: '--dim', accent: '--accent', accent2: '--accent2',
   selBg: '--sel-bg', selFg: '--sel-fg', selDim: '--sel-dim', accentSel: '--accent-sel', onAccent: '--on-accent', onAccent2: '--on-accent2' };
 const rgba = (c, a) => `rgba(${Math.round(c.r * 255)},${Math.round(c.g * 255)},${Math.round(c.b * 255)},${a})`;
-/** as theme.js applyTheme: every colour, the see-through panels of the frosted looks, the layer behind them */
+/** as theme.js applyTheme: every colour, the see-through panels of the frosted looks, the layer behind them, the lyrics colours */
 function applyTheme(t, ap) {
   const h = document.documentElement, rs = h.style;
   for (const k of Object.keys(CSS_VAR)) if (t[k]) rs.setProperty(CSS_VAR[k], toHex(t[k]));
@@ -145,9 +230,15 @@ function applyTheme(t, ap) {
   rs.setProperty('--panel-bg', glass < 1 ? rgba(t.panel, glass) : toHex(t.panel));
   rs.setProperty('--menu-bg', mg < 1 ? rgba(t.panel, mg) : toHex(t.panel));
   rs.setProperty('--bd-alpha', String(bd.a)); rs.setProperty('--wash', String(bd.wash || 0));
+  // lyrics: light text on a dark shade over the darkened cover in every look (the same numbers as the window)
+  const ly = t.ly || { bg: t.bg, fg: t.fg, dim: t.dim, accent: t.accent }, ov = t.overlay || { shade: 0.58, fs: 0.72 };
+  rs.setProperty('--cover-lyr-filter', 'blur(15px) brightness(.5) saturate(1.1)');
+  rs.setProperty('--cover-shade-bg', rgba(ly.bg, ov.shade)); rs.setProperty('--fs-scrim', rgba(ly.bg, ov.fs));
+  rs.setProperty('--ly-bg', toHex(ly.bg)); rs.setProperty('--ly-fg', toHex(ly.fg)); rs.setProperty('--ly-dim', toHex(ly.dim)); rs.setProperty('--ly-accent', toHex(ly.accent));
   rs.setProperty('color-scheme', t.light ? 'light' : 'dark');
   h.dataset.look = t.look || 'flat'; h.dataset.blur = t.blur || 'off'; h.dataset.colors = t.mode || 'standard';
   h.dataset.square = ap && ap.square ? '1' : '0';
+  h.dataset.lyPast = ap && ap.lyPast ? ap.lyPast : 'dim'; h.dataset.lyFade = ap && ap.lyFade === false ? '0' : '1';
   const f = ap && Number.isFinite(ap.fade) ? ap.fade : 0.6;
   rs.setProperty('--theme-fade', f + 's'); rs.setProperty('--theme-fade-bd', (f ? Math.max(f, 0.3) * 1.8 : 0) + 's');
   const meta = document.querySelector('meta[name="theme-color"]'); if (meta) meta.content = toHex(t.bg);
@@ -167,6 +258,8 @@ function setBackdrop(url) {
   };
   img.src = url;
 }
+// songs found to have no cover at all (asked once: no repeated failing requests for the cover, its colours, the backdrop)
+const noArt = new Set();
 const palettes = new Map();
 async function paletteOf(id, rev, vivid) {
   const key = id + '|' + rev + (vivid ? '|v' : '|s');
@@ -183,7 +276,8 @@ async function paletteOf(id, rev, vivid) {
           resolve(extractPalette(cx.getImageData(0, 0, c.width, c.height).data, vivid ? 12 : 8, { vivid }));
         } catch (_) { resolve(null); }
       };
-      img.onerror = () => resolve(null);
+      img.onerror = () => { noArt.add(id + '|' + rev); resolve(null); };
+      if (noArt.has(id + '|' + rev)) { resolve(null); return; }
       img.src = `/r/cover?size=128&id=${encodeURIComponent(id)}&t=${encodeURIComponent(token)}`;
     });
   }
@@ -191,7 +285,7 @@ async function paletteOf(id, rev, vivid) {
   return pal;
 }
 let themeKey = null, themeGen = 0;
-/** the theme of the window for this state: the song's cover in the window's colour mode and look (a no-op when nothing changed) */
+/** the theme for this view: the song's cover in the window's colour mode and look (a no-op when nothing changed) */
 async function retheme(s) {
   const ap = (s && s.appearance) || { colors: 'standard', look: 'flat', blur: 'off', blurAmount: 1, autoLight: false, square: false, fade: 0.6 };
   const t = s && s.track;
@@ -211,14 +305,74 @@ async function retheme(s) {
 }
 applyTheme(defaultTheme('flat', 'off'), null);
 
+// ---- the lyrics view: the window's LyricsView (lyrics.js), the same markup and rules
+const escH = (s) => String(s || '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+class LyricsView {
+  constructor(root, { onSeek, onRetry }) {
+    this.root = root; this.onSeek = onSeek; this.onRetry = onRetry;
+    root.classList.add('ly'); root.setAttribute('role', 'region'); root.setAttribute('aria-label', 'Lyrics');
+    this.nodes = []; this.idx = -2; this.synced = false; this.holdUntil = 0;
+    const hold = () => { this.holdUntil = performance.now() + 3500; };       // the user is scrolling: do not fight them
+    root.addEventListener('touchmove', hold, { passive: true });
+    root.addEventListener('wheel', hold, { passive: true });
+    root.addEventListener('click', (e) => {
+      const line = e.target.closest('.ly-line.timed');
+      if (line) this.onSeek(Number(line.dataset.t));
+      if (e.target.closest('.ly-retry')) this.onRetry();
+    });
+    this.inner = document.createElement('div'); this.inner.className = 'ly-in'; root.appendChild(this.inner);
+    new ResizeObserver(() => { if (this.idx >= 0) this.center(this.idx, false); }).observe(root);
+  }
+  render(st) {
+    const d = st.data;
+    this.nodes = []; this.idx = -2; this.synced = false;
+    if (st.state === 'idle' || st.state === 'loading') { this.inner.innerHTML = `<div class="ly-msg"><span>${st.state === 'loading' ? 'Looking for lyrics…' : ''}</span></div>`; return; }
+    if (st.state === 'instrumental') { this.inner.innerHTML = `<div class="ly-msg"><b>Instrumental</b><span>${d && d.markedInstrumental ? 'This song is marked as an instrumental in Prism.' : 'This song has no lyrics.'}</span></div>`; return; }
+    if (st.state === 'error' || st.state === 'none') {
+      const online = d ? d.onlineEnabled !== false : true;
+      const hint = st.state === 'error' ? escH(st.error || 'Could not load lyrics.')
+        : d && d.skipped === 'song' ? 'Online search is off for this song in Prism.'
+          : d && d.skipped === 'genre' ? 'Online search is off for this genre (Prism › Settings › Lyrics).'
+            : online ? 'Prism looked beside the song (.lrc), in its tags and on the lyrics sites that are switched on.' : 'Online lookup is off in Prism (Settings › Lyrics).';
+      this.inner.innerHTML = `<div class="ly-msg"><b>No lyrics found</b><span>${hint}</span>${online && !(d && d.skipped) ? '<button class="ly-retry" type="button">Search again</button>' : ''}</div>`;
+      return;
+    }
+    this.synced = !!d.synced;
+    const rows = d.lines.map((l, i) => {
+      const blank = !l.text;
+      return `<div class="ly-line${blank ? ' gap' : ''}${this.synced ? ' timed' : ' plain'}" data-i="${i}"${this.synced ? ` data-t="${l.t}"` : ''}>${blank ? '' : escH(l.text)}</div>`;
+    });
+    const src = sourceLabel(d) + (d.userOffset ? ` · timing ${d.userOffset > 0 ? '+' : '−'}${(Math.abs(d.userOffset) / 1000).toFixed(1)} s` : '');
+    const spacer = '<div class="ly-spacer" aria-hidden="true"></div>';
+    this.inner.innerHTML = `${spacer}${rows.join('')}<div class="ly-src">${src ? 'Lyrics: ' + escH(src) : ''}</div>${spacer}`;
+    this.nodes = Array.from(this.inner.querySelectorAll('.ly-line'));
+    this.root.scrollTop = 0; this._fit();
+  }
+  _fit() { const h = Math.max(0, this.root.clientHeight / 2 - 18); this.inner.querySelectorAll('.ly-spacer').forEach((s) => { s.style.height = h + 'px'; }); }
+  setIndex(i) {
+    if (!this.synced || i === this.idx) return;
+    const old = this.idx; this.idx = i;
+    this.nodes.forEach((n, k) => { n.classList.toggle('cur', k === i); n.classList.toggle('past', k < i); });
+    if (i >= 0 && performance.now() > this.holdUntil) this.center(i, old >= 0 && Math.abs(i - old) < 6);
+  }
+  center(i, smooth) {
+    const n = this.nodes[i];
+    if (!n || !this.root.clientHeight) return;
+    this._fit();
+    this.root.scrollTo({ top: Math.max(0, n.offsetTop + n.offsetHeight / 2 - this.root.clientHeight / 2), behavior: smooth ? 'smooth' : 'auto' });
+  }
+}
+
 let token = '';
 (() => {
   const $ = (id) => document.getElementById(id);
-  try { token = localStorage.getItem('prismRemote') || ''; } catch (_) {}
+  const LS = { get: (k) => { try { return localStorage.getItem(k); } catch (_) { return null; } }, set: (k, v) => { try { localStorage.setItem(k, v); } catch (_) {} }, del: (k) => { try { localStorage.removeItem(k); } catch (_) {} } };
+  token = LS.get('prismRemote') || '';
   let st = null, stAt = 0, dragging = false, volBusy = 0, lastCover = '', qSig = '';
+  let mode = LS.get('prismMode') === 'stream' ? 'stream' : 'remote';
   const fmt = (s) => { s = Math.max(0, Math.floor(s || 0)); return Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0'); };
-  const esc = (s) => String(s || '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-  let tt = 0; const toast = (m) => { const t = $('toast'); t.textContent = m; t.hidden = false; clearTimeout(tt); tt = setTimeout(() => { t.hidden = true; }, 2600); };
+  const esc = escH, enc = encodeURIComponent;
+  let tt = 0; const toast = (m, ms = 2600) => { const t = $('toast'); t.textContent = m; t.hidden = false; clearTimeout(tt); tt = setTimeout(() => { t.hidden = true; }, ms); };
   window.__call = call;
   async function call(path, body) {
     const r = await fetch(path, { method: body ? 'POST' : 'GET', headers: Object.assign({ Authorization: 'Bearer ' + token }, body ? { 'Content-Type': 'application/json' } : {}), body: body ? JSON.stringify(body) : undefined, cache: 'no-store' });
@@ -228,71 +382,242 @@ let token = '';
     return j;
   }
   const cmd = (c, extra) => call('/r/cmd', Object.assign({ cmd: c }, extra || {})).then(() => setTimeout(poll, 250)).catch((e) => toast(e.message));
-  function showLogin() { token = ''; try { localStorage.removeItem('prismRemote'); } catch (_) {} $('app').hidden = true; $('login').hidden = false; setTimeout(() => $('pw').focus(), 50); }
+  function showLogin() { token = ''; LS.del('prismRemote'); audio.pause(); $('app').hidden = true; $('fs').hidden = true; $('login').hidden = false; setTimeout(() => $('pw').focus(), 50); }
   $('login').addEventListener('submit', async (e) => {
     e.preventDefault(); $('lerr').textContent = '';
     try {
       const r = await fetch('/r/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ password: $('pw').value, device: navigator.userAgent.slice(0, 80) }) });
       const j = await r.json().catch(() => ({}));
       if (!r.ok) { $('lerr').textContent = j.error || 'Could not connect.'; return; }
-      token = j.token; try { localStorage.setItem('prismRemote', token); } catch (_) {}
+      token = j.token; LS.set('prismRemote', token);
       $('pw').value = ''; start();
     } catch (err) { $('lerr').textContent = 'Could not reach Prism. Is it still running?'; }
   });
   $('logout').addEventListener('click', async () => { try { await call('/r/logout', {}); } catch (_) {} showLogin(); });
 
-  // ---- now playing
+  // ================================================================ stream mode: this phone plays the songs (streamed from the PC)
+  const audio = $('audio');
+  // what this phone's browser plays as it is (the rest comes as a lossless WAV made on the PC)
+  const CAN = (() => {
+    const a = document.createElement('audio'), ok = (m) => !!(a.canPlayType && a.canPlayType(m));
+    return [['mp3', 'audio/mpeg'], ['aac', 'audio/mp4; codecs="mp4a.40.2"'], ['alac', 'audio/mp4; codecs="alac"'], ['flac', 'audio/flac'],
+      ['vorbis', 'audio/ogg; codecs="vorbis"'], ['opus', 'audio/ogg; codecs="opus"'], ['wav', 'audio/wav']].filter(([, m]) => ok(m)).map(([k]) => k).join(',');
+  })();
+  const VOL_OK = (() => { try { const a = document.createElement('audio'); a.volume = 0.5; return Math.abs(a.volume - 0.5) < 0.01; } catch (_) { return false; } })();   // iPhones: only the hardware buttons
+  // q: [{id, title, artist, album, duration, rev, pc}] (pc: the song's place in the PC playlist it came from), i: the one that plays
+  const SP = { q: [], i: -1, order: 'default', started: 0, played: 0, counted: false, lastPos: 0, conv: false, errs: 0, np: false, seekTo: 0 };
+  try { const sv = JSON.parse(LS.get('prismStream') || 'null'); if (sv && Array.isArray(sv.q)) Object.assign(SP, { q: sv.q.slice(0, 2000), i: Number.isInteger(sv.i) ? sv.i : -1, order: sv.order || 'default', seekTo: Number(sv.pos) || 0 }); } catch (_) {}
+  let saveAt = 0;
+  const spSave = () => { saveAt = Date.now(); LS.set('prismStream', JSON.stringify({ q: SP.q, i: SP.i, order: SP.order, pos: audio.currentTime || SP.seekTo || 0 })); };
+  const spCur = () => SP.q[SP.i] || null;
+  function spSrc(t, at, autoplay) {
+    SP.seekTo = at || 0;
+    audio.src = `/r/audio?id=${enc(t.id)}&can=${CAN}&orig=${SP.conv ? 0 : 1}&t=${enc(token)}`;
+    audio.load();
+    if (autoplay) { const p = audio.play(); if (p && p.catch) p.catch((e) => { if (e && e.name === 'NotAllowedError') toast('Tap play to start.'); }); }
+  }
+  function spLoad(i, { startAt = 0, autoplay = true } = {}) {
+    const t = SP.q[i]; if (!t) return;
+    Object.assign(SP, { i, conv: false, counted: false, played: 0, lastPos: startAt, np: false, started: Math.floor(Date.now() / 1000) });
+    spSrc(t, startAt, autoplay);
+    spSave(); refresh();
+  }
+  function spNext(auto) {
+    const n = SP.q.length; if (!n) return;
+    let j;
+    if (auto && SP.order === 'repeat-track') j = SP.i;
+    else if (SP.order === 'shuffle') j = n > 1 ? (SP.i + 1 + Math.floor(Math.random() * (n - 1))) % n : 0;
+    else { j = SP.i + 1; if (j >= n) { if (auto && SP.order !== 'repeat-playlist') { audio.pause(); return; } j = 0; } }
+    spLoad(j);
+  }
+  function spPrev() {
+    if ((audio.currentTime || 0) > 3) { audio.currentTime = 0; return; }
+    const n = SP.q.length; if (!n) return;
+    spLoad(SP.i > 0 ? SP.i - 1 : SP.order === 'repeat-playlist' ? n - 1 : 0);
+  }
+  function spToggle() {
+    if (!spCur()) { if (SP.q.length) spLoad(0); return; }
+    if (!audio.src) { spSrc(spCur(), SP.seekTo, true); return; }
+    if (audio.paused) audio.play().catch(() => {}); else audio.pause();
+  }
+  audio.addEventListener('loadedmetadata', () => { if (SP.seekTo > 0) { try { audio.currentTime = SP.seekTo; } catch (_) {} } SP.seekTo = 0; });
+  audio.addEventListener('playing', () => {
+    SP.errs = 0; paint();
+    const t = spCur();
+    if (t && !SP.np) { SP.np = true; call('/r/nowplaying', { id: t.id }).catch(() => {}); }
+  });
+  audio.addEventListener('pause', () => { spSave(); paint(); });
+  audio.addEventListener('ended', () => spNext(true));
+  audio.addEventListener('error', () => {
+    const t = spCur(); if (!t || mode !== 'stream' || !audio.src) return;
+    if (!SP.conv) { SP.conv = true; spSrc(t, SP.lastPos || 0, true); return; }           // the phone could not play the file itself: the PC converts it
+    SP.errs++;
+    toast(st && st.stream === false ? 'Streaming to phones is off in Prism (Settings › Connect).' : `Can't play "${t.title}" on this phone.`, 3200);
+    if (SP.errs < 3 && !(st && st.stream === false)) setTimeout(() => spNext(true), 1200);
+  });
+  audio.addEventListener('timeupdate', () => {
+    const t = spCur(); if (!t) return;
+    const p = audio.currentTime || 0, dt = p - SP.lastPos;
+    if (!audio.paused && dt > 0 && dt < 1.5) SP.played += dt;                 // seeking does not count as listening
+    SP.lastPos = p;
+    const d = Number.isFinite(audio.duration) && audio.duration ? audio.duration : t.duration;
+    if (!SP.counted && SP.played >= (d > 0 ? Math.min(d * 0.5, 240) : 30)) { SP.counted = true; call('/r/played', { id: t.id, started: SP.started }).catch(() => {}); }   // counts + scrobbles like a play on the PC
+    if (Date.now() - saveAt > 5000) spSave();
+    if ('mediaSession' in navigator && navigator.mediaSession.setPositionState && d > 0) { try { navigator.mediaSession.setPositionState({ duration: d, position: Math.min(p, d), playbackRate: 1 }); } catch (_) {} }
+  });
+  // the lock screen / notification controls
+  if ('mediaSession' in navigator) {
+    const ms = navigator.mediaSession, set = (a, f) => { try { ms.setActionHandler(a, f); } catch (_) {} };
+    set('play', () => audio.play().catch(() => {})); set('pause', () => audio.pause());
+    set('nexttrack', () => spNext(false)); set('previoustrack', () => spPrev());
+    set('seekto', (d) => { audio.currentTime = d.seekTime; });
+  }
+  let metaId = '';
+  function mediaMeta() {
+    if (!('mediaSession' in navigator)) return;
+    const t = mode === 'stream' ? spCur() : null;
+    if ((t ? t.id : '') === metaId) return;
+    metaId = t ? t.id : '';
+    try {
+      navigator.mediaSession.metadata = t ? new MediaMetadata({ title: t.title || 'Unknown', artist: t.artist || '', album: t.album || '',
+        artwork: noArt.has(t.id + '|' + (t.rev || '')) ? [] : [{ src: `/r/cover?size=512&id=${enc(t.id)}&t=${enc(token)}`, sizes: '512x512', type: 'image/jpeg' }] }) : null;
+    } catch (_) {}
+  }
+
+  // ================================================================ what the page shows: the PC (remote) or this phone (stream)
+  const cur = () => (mode === 'stream' ? spCur() : st && st.track);
+  const curRev = () => (mode === 'stream' ? (spCur() ? spCur().rev || '' : '') : st ? st.coverRev : '');
+  const isPlaying = () => (mode === 'stream' ? !audio.paused && !!audio.src : !!(st && st.playing));
+  const remotePos = () => { const s = st, t = s && s.track; if (!t) return 0; return Math.min(t.duration || Infinity, s.position + (s.playing ? (Date.now() - stAt) / 1000 : 0)); };
+  const curPos = () => (mode === 'stream' ? (audio.src ? audio.currentTime || SP.seekTo || 0 : SP.seekTo || 0) : remotePos());
+  const curDur = () => { const t = cur(); if (!t) return 0; if (mode === 'stream' && Number.isFinite(audio.duration) && audio.duration > 0) return audio.duration; return t.duration || 0; };
+  const view = () => ({ track: cur(), coverRev: curRev(), appearance: st && st.appearance });
+  function refresh() { qSig = ''; paint(); retheme(view()); mediaMeta(); ensureLyrics(); }
+
   function paint() {
-    const s = st, t = s && s.track;
-    $('warn').hidden = !!(s && s.windows); if (s && !s.windows) $('warn').textContent = 'The Prism window is closed: open it on the PC to control playback.';
-    if (s && s.control === false) { $('warn').hidden = false; $('warn').textContent = 'This remote can only watch (Settings › Connect in Prism).'; }
+    const s = st, t = cur(), stream = mode === 'stream';
+    document.querySelectorAll('#modes button').forEach((b) => { b.classList.toggle('on', b.dataset.mode === mode); b.setAttribute('aria-selected', String(b.dataset.mode === mode)); });
+    $('modes').hidden = !!(s && s.stream === false && !stream);
+    $('modehint').textContent = stream ? 'Playing on this phone, streamed from your PC' : 'Controlling Prism on your PC';
+    let warn = '';
+    if (!stream && s && !s.windows) warn = 'The Prism window is closed: open it on the PC to control playback.';
+    if (!stream && s && s.control === false) warn = 'This remote can only watch (Settings › Connect in Prism).';
+    $('warn').hidden = !warn; $('warn').textContent = warn;
     $('title').textContent = t ? t.title || 'Unknown' : 'Nothing playing';
-    $('artist').textContent = t ? [t.artist, t.album].filter(Boolean).join(' · ') || ' ' : ' ';
-    const cov = t && t.id ? '/r/cover?size=600&id=' + encodeURIComponent(t.id) + '&t=' + encodeURIComponent(token) : '';
-    if (cov !== lastCover) { lastCover = cov; $('cover').style.backgroundImage = cov ? `url("${cov}")` : ''; }
-    $('pp').setAttribute('d', s && s.playing ? 'M7 5h4v14H7zm6 0h4v14h-4z' : 'M8 5v14l11-7z');
-    $('order').classList.toggle('on', !!(s && s.order && s.order !== 'default'));
-    $('order').title = s ? 'Order: ' + s.order : '';
-    if (!volBusy && s) $('volr').value = Math.round((s.muted ? 0 : s.volume) * 100);
-    if (s) {
-      const sig = s.playlist + '|' + s.index + '|' + s.queue.length + '|' + (s.queue[0] ? s.queue[0].id : '') + '|' + (s.queue.length ? s.queue[s.queue.length - 1].id : '');
-      if (sig !== qSig) { qSig = sig; drawQueue(); }
-      else { const old = $('queue').querySelector('.row.cur'); const want = $('queue').querySelector(`.row[data-i="${s.index}"]`); if (old !== want) { if (old) old.classList.remove('cur'); if (want) want.classList.add('cur'); } }
+    $('artist').textContent = t ? [t.artist, t.album].filter(Boolean).join(' · ') || ' ' : ' ';
+    const artKey = t && t.id ? t.id + '|' + (curRev() || '') : '';
+    const cov = artKey && !noArt.has(artKey) ? '/r/cover?size=600&id=' + enc(t.id) + '&r=' + enc(curRev() || '') + '&t=' + enc(token) : '';
+    if (cov !== lastCover) {
+      lastCover = cov; $('cover').style.backgroundImage = ''; $('fs-cover').style.backgroundImage = '';
+      if (cov) { const img = new Image(); img.onload = () => { if (lastCover !== cov) return; $('cover').style.backgroundImage = $('fs-cover').style.backgroundImage = `url("${cov}")`; };
+        img.onerror = () => { noArt.add(artKey); }; img.src = cov; }
     }
+    const ppD = isPlaying() ? 'M7 5h4v14H7zm6 0h4v14h-4z' : 'M8 5v14l11-7z';
+    document.querySelectorAll('.pp').forEach((p) => p.setAttribute('d', ppD));
+    const order = stream ? SP.order : s ? s.order : 'default';
+    $('order').classList.toggle('on', !!order && order !== 'default'); $('order').title = 'Order: ' + order;
+    $('vol').hidden = stream && !VOL_OK;
+    if (!volBusy) $('volr').value = Math.round((stream ? audio.volume : s ? (s.muted ? 0 : s.volume) : 1) * 100);
+    $('fs-title').textContent = t ? t.title || 'Unknown' : 'Nothing playing'; $('fs-artist').textContent = t ? t.artist || '' : '';
+    // the playlist: this phone's in stream mode, the PC's (a window of it around the song that plays) in remote mode
+    const sig = stream ? 'S|' + SP.q.length + '|' + (SP.q[0] ? SP.q[0].id : '') + '|' + (SP.q.length ? SP.q[SP.q.length - 1].id : '')
+      : s ? 'R|' + s.playlist + '|' + s.queueStart + '|' + s.queue.length + '|' + (s.queue[0] ? s.queue[0].id : '') + '|' + (s.queue.length ? s.queue[s.queue.length - 1].id : '') : '';
+    if (sig !== qSig) { qSig = sig; drawQueue(); }
+    const want = stream ? SP.i : s ? s.index : -1;
+    const old = $('queue').querySelector('.row.cur'), now = $('queue').querySelector(`.row[data-i="${want}"]`);
+    if (old !== now) { if (old) old.classList.remove('cur'); if (now) { now.classList.add('cur'); if (!drawQueue.seen) { now.scrollIntoView({ block: 'center' }); drawQueue.seen = true; } } }
     tick();
   }
+  function seekPaint(el, f) { el.querySelector('.fill').style.width = f * 100 + '%'; el.querySelector('.knob').style.left = f * 100 + '%'; }
   function tick() {
-    const s = st, t = s && s.track; if (!t || dragging) { if (!t) { $('pos').textContent = '0:00'; $('dur').textContent = '0:00'; $('fill').style.width = '0'; $('knob').style.left = '0'; } return; }
-    const pos = Math.min(t.duration || 0, s.position + (s.playing ? (Date.now() - stAt) / 1000 : 0));
-    const f = t.duration ? pos / t.duration : 0;
-    $('pos').textContent = fmt(pos); $('dur').textContent = fmt(t.duration);
-    $('fill').style.width = f * 100 + '%'; $('knob').style.left = f * 100 + '%';
+    if (dragging) return;
+    const t = cur(), d = curDur(), p = t ? Math.min(d || Infinity, curPos()) : 0, f = d ? p / d : 0;
+    $('pos').textContent = $('fs-pos').textContent = fmt(p); $('dur').textContent = $('fs-dur').textContent = fmt(d);
+    seekPaint($('seek'), f); seekPaint($('fs-seek'), f);
   }
   function drawQueue() {
-    const s = st;
+    const stream = mode === 'stream', s = st;
+    drawQueue.seen = false;
+    if (stream) {
+      $('queue').innerHTML = SP.q.length ? `<div class="note" style="text-align:left;padding:10px 16px 4px">On this phone</div>` +
+        SP.q.map((q, i) => `<div class="row" data-i="${i}"><div class="t"><b>${esc(q.title)}</b><span>${esc(q.artist)}</span></div><span class="d">${fmt(q.duration)}</span></div>`).join('')
+        : '<div class="note">Nothing to play yet: find songs in Search.</div>';
+      return;
+    }
     if (!s || !s.queue.length) { $('queue').innerHTML = '<div class="note">The playlist is empty.</div>'; return; }
     $('queue').innerHTML = (s.playlist ? `<div class="note" style="text-align:left;padding:10px 16px 4px">${esc(s.playlist)}</div>` : '') +
-      s.queue.map((q, i) => `<div class="row${i === s.index ? ' cur' : ''}" data-i="${i}"><div class="t"><b>${esc(q.title)}</b><span>${esc(q.artist)}</span></div><span class="d">${fmt(q.duration)}</span></div>`).join('');
-    const cur = $('queue').querySelector('.row.cur'); if (cur && !drawQueue.done) { cur.scrollIntoView({ block: 'center' }); drawQueue.done = true; }
+      s.queue.map((q, k) => `<div class="row" data-i="${s.queueStart + k}"><div class="t"><b>${esc(q.title)}</b><span>${esc(q.artist)}</span></div><span class="d">${fmt(q.duration)}</span></div>`).join('');
   }
-  $('queue').addEventListener('click', (e) => { const r = e.target.closest('.row'); if (r) cmd('playIndex', { index: +r.dataset.i }); });
+  $('queue').addEventListener('click', (e) => {
+    const r = e.target.closest('.row'); if (!r) return;
+    if (mode === 'stream') spLoad(+r.dataset.i); else cmd('playIndex', { index: +r.dataset.i });
+  });
 
-  // ---- controls
-  $('play').addEventListener('click', () => { if (st) { st.playing = !st.playing; paint(); } cmd('playpause'); });
-  $('next').addEventListener('click', () => cmd('next'));
-  $('prev').addEventListener('click', () => cmd('prev'));
-  $('stop').addEventListener('click', () => cmd('stop'));
+  // ---- switching between Remote and Stream: the music moves with you (same song, same place)
+  document.querySelectorAll('#modes button').forEach((b) => b.addEventListener('click', () => setMode(b.dataset.mode)));
+  function setMode(m) {
+    if (m === mode) return;
+    if (m === 'stream') {
+      if (st && st.stream === false) { toast('Streaming to phones is off in Prism (Settings › Connect).', 3200); return; }
+      const s = st, was = !!(s && s.track && s.playing), at = remotePos();
+      mode = 'stream'; LS.set('prismMode', mode);
+      if (s && s.track) {
+        let q = s.queue.map((x, k) => Object.assign({}, x, { pc: s.queueStart + k })), i = s.index - s.queueStart;
+        if (!(i >= 0 && i < q.length && q[i].id === s.track.id)) { q = [Object.assign({ rev: s.coverRev }, s.track, s.index >= 0 ? { pc: s.index } : {})]; i = 0; }
+        SP.q = q; SP.order = s.order || 'default';
+        spLoad(i, { startAt: at, autoplay: was });            // (inside the tap: the phone allows the sound to start)
+        if (was && s.control !== false && s.windows) cmd('pause');
+        toast(was ? 'Playing on this phone. Prism on the PC is paused.' : 'Stream mode: songs play on this phone.', 3000);
+      } else {
+        if (spCur()) spSrc(spCur(), SP.seekTo, false);
+        toast(spCur() ? 'Stream mode: press play.' : 'Stream mode: pick a song in Search to play it here.', 3000);
+      }
+    } else {
+      const t = spCur(), was = !audio.paused && !!audio.src, at = audio.currentTime || SP.seekTo || 0;
+      audio.pause(); spSave();
+      mode = 'remote'; LS.set('prismMode', mode);
+      if (t && st && st.control !== false && st.windows) {
+        call('/r/cmd', { cmd: 'handoff', ids: SP.q.map((x) => x.id), index: SP.i, position: at, play: was, plIndex: Number.isInteger(t.pc) ? t.pc : undefined })
+          .then(() => { toast(was ? 'Playing on the PC again.' : 'Back to the remote. The PC is at the same place.', 3000); setTimeout(poll, 300); }).catch((e) => toast(e.message));
+      } else toast('Back to the remote.');
+    }
+    refresh(); poll();
+  }
+
+  // ---- controls (they act on the PC in remote mode, on this phone in stream mode)
+  const act = (remote, local) => () => (mode === 'stream' ? local() : remote());
+  $('play').addEventListener('click', act(() => { if (st) { st.playing = !st.playing; stAt = Date.now(); paint(); } cmd('playpause'); }, spToggle));
+  $('fs-play').addEventListener('click', () => $('play').click());
+  $('next').addEventListener('click', act(() => cmd('next'), () => spNext(false)));
+  $('prev').addEventListener('click', act(() => cmd('prev'), spPrev));
+  $('fs-next').addEventListener('click', () => $('next').click()); $('fs-prev').addEventListener('click', () => $('prev').click());
+  $('stop').addEventListener('click', act(() => cmd('stop'), () => { audio.pause(); try { audio.currentTime = 0; } catch (_) {} SP.seekTo = 0; spSave(); }));
   const ORD = ['default', 'repeat-playlist', 'repeat-track', 'shuffle'];
-  $('order').addEventListener('click', () => { const i = ORD.indexOf(st ? st.order : 'default'); const o = ORD[(i + 1) % ORD.length]; toast('Order: ' + o.replace('-', ' ')); cmd('order', { order: o }); });
+  $('order').addEventListener('click', () => {
+    const o = ORD[(ORD.indexOf(mode === 'stream' ? SP.order : st ? st.order : 'default') + 1) % ORD.length];
+    toast('Order: ' + o.replace('-', ' '));
+    if (mode === 'stream') { SP.order = o; spSave(); paint(); } else cmd('order', { order: o });
+  });
   let volT = 0;
-  $('volr').addEventListener('input', () => { volBusy = Date.now(); clearTimeout(volT); volT = setTimeout(() => cmd('volume', { volume: $('volr').value / 100 }), 120); });
+  $('volr').addEventListener('input', () => {
+    volBusy = Date.now();
+    if (mode === 'stream') { audio.volume = $('volr').value / 100; return; }
+    clearTimeout(volT); volT = setTimeout(() => cmd('volume', { volume: $('volr').value / 100 }), 120);
+  });
   $('volr').addEventListener('change', () => { setTimeout(() => { volBusy = 0; }, 1500); });
-  const seekEl = $('seek');
-  const frac = (e) => { const r = seekEl.getBoundingClientRect(); return Math.max(0, Math.min(1, (e.clientX - r.left) / r.width)); };
-  seekEl.addEventListener('pointerdown', (e) => { if (!st || !st.track) return; dragging = true; seekEl.setPointerCapture(e.pointerId); move(e); });
-  const move = (e) => { if (!dragging) return; const f = frac(e); $('fill').style.width = f * 100 + '%'; $('knob').style.left = f * 100 + '%'; $('pos').textContent = fmt(f * st.track.duration); };
-  seekEl.addEventListener('pointermove', move);
-  seekEl.addEventListener('pointerup', (e) => { if (!dragging) return; dragging = false; const p = frac(e) * st.track.duration; st.position = p; stAt = Date.now(); cmd('seek', { position: p }); });
+  function seekTo(p) {
+    if (mode === 'stream') { if (audio.src && audio.readyState) audio.currentTime = p; else SP.seekTo = p; spSave(); tick(); return; }
+    if (st) { st.position = p; stAt = Date.now(); }
+    cmd('seek', { position: p });
+  }
+  for (const el of [$('seek'), $('fs-seek')]) {
+    const frac = (e) => { const r = el.getBoundingClientRect(); return Math.max(0, Math.min(1, (e.clientX - r.left) / r.width)); };
+    el.addEventListener('pointerdown', (e) => { if (!cur()) return; dragging = true; el.setPointerCapture(e.pointerId); move(e); });
+    const move = (e) => { if (!dragging) return; const f = frac(e); seekPaint($('seek'), f); seekPaint($('fs-seek'), f); $('pos').textContent = $('fs-pos').textContent = fmt(f * curDur()); };
+    el.addEventListener('pointermove', move);
+    el.addEventListener('pointerup', (e) => { if (!dragging) return; dragging = false; seekTo(frac(e) * curDur()); });
+    el.addEventListener('pointercancel', () => { dragging = false; });
+  }
 
   // ---- tabs + search
   document.querySelectorAll('#tabs [data-tab]').forEach((b) => b.addEventListener('click', () => {
@@ -307,30 +632,100 @@ let token = '';
       const q = $('q').value.trim();
       if (!q) { $('results').innerHTML = ''; return; }
       try {
-        results = (await call('/r/search?q=' + encodeURIComponent(q))).tracks;
+        results = (await call('/r/search?q=' + enc(q))).tracks;
         $('results').innerHTML = results.length ? results.map((t, i) => `<div class="row" data-i="${i}"><div class="t"><b>${esc(t.title)}</b><span>${esc([t.artist, t.album].filter(Boolean).join(' · '))}</span></div><button class="add" data-add="${i}" aria-label="Add to the playlist">+</button></div>`).join('') : '<div class="note">Nothing found.</div>';
       } catch (e) { toast(e.message); }
     }, 250);
   });
   $('results').addEventListener('click', (e) => {
     const a = e.target.closest('[data-add]');
-    if (a) { cmd('enqueue', { ids: [results[+a.dataset.add].id] }); toast('Added to the playlist'); return; }
-    const r = e.target.closest('.row'); if (r) cmd('playTracks', { ids: [results[+r.dataset.i].id] });
+    if (a) {
+      const t = results[+a.dataset.add];
+      if (mode === 'stream') { SP.q.push(Object.assign({}, t)); spSave(); qSig = ''; paint(); } else cmd('enqueue', { ids: [t.id] });
+      toast('Added to the playlist'); return;
+    }
+    const r = e.target.closest('.row'); if (!r) return;
+    const t = results[+r.dataset.i];
+    if (mode === 'stream') { const at = SP.i + 1; SP.q.splice(at, 0, Object.assign({}, t)); spLoad(at); }       // stream: plays now, the rest of the list stays
+    else cmd('playTracks', { ids: [t.id] });
   });
 
-  // ---- polling (1 s while visible, slower in the background)
+  // ================================================================ lyrics (on the cover and full screen), synced to wherever the music plays
+  const LY = { id: '', data: null, state: 'idle', error: '' };
+  let lyrOn = LS.get('prismLyrics') === '1', fsOpen = false, lyGen = 0, lyTimer = 0;
+  const views = [
+    new LyricsView($('cover-lyrics'), { onSeek: (t) => seekTo(t), onRetry: () => loadLyrics(true) }),
+    new LyricsView($('fs-lyrics'), { onSeek: (t) => seekTo(t), onRetry: () => loadLyrics(true) }),
+  ];
+  const lyWanted = () => lyrOn || fsOpen;
+  const lyPush = () => { for (const v of views) v.render(LY); lyKick(); };
+  async function loadLyrics(refresh = false) {
+    const t = cur(), my = ++lyGen;
+    LY.id = t ? t.id : ''; LY.data = null; LY.error = '';
+    if (!t) { LY.state = 'idle'; lyPush(); return; }
+    LY.state = 'loading'; lyPush();
+    try {
+      const d = await call(`/r/lyrics?id=${enc(t.id)}${refresh ? '&refresh=1' : ''}`);
+      if (my !== lyGen) return;
+      LY.data = d; LY.state = stateOf(d);
+    } catch (e) { if (my !== lyGen) return; LY.state = 'error'; LY.error = e.message; }
+    lyPush();
+  }
+  function ensureLyrics() { const t = cur(); if (lyWanted() && (t ? t.id : '') !== LY.id) loadLyrics(); else lyKick(); }
+  function lyKick() { if (!lyTimer && lyWanted()) lyTimer = setTimeout(lyTick, 66); }        // about 15 times a second, as in the window
+  function lyTick() {
+    lyTimer = 0;
+    if (!lyWanted()) return;
+    if (LY.state === 'lines' && LY.data && LY.data.synced) { const i = indexAt(LY.data.lines, curPos()); for (const v of views) v.setIndex(i); }
+    lyKick();
+  }
+  function setLyrics(on) {
+    lyrOn = !!on; LS.set('prismLyrics', lyrOn ? '1' : '0');
+    $('cover-wrap').classList.toggle('lyr-on', lyrOn);
+    $('lyr-btn').classList.toggle('on', lyrOn); $('lyr-btn').setAttribute('aria-pressed', String(lyrOn));
+    ensureLyrics();
+    setTimeout(() => { if (views[0].idx >= 0) views[0].center(views[0].idx, false); }, 380);
+  }
+  function setFs(open) {
+    fsOpen = !!open; $('fs').hidden = !fsOpen;
+    if (fsOpen) {
+      const t = cur(), ap = (st && st.appearance) || {};
+      $('fs').querySelector('.fs-bg').style.backgroundImage = t && !noArt.has(t.id + '|' + (curRev() || '')) ? `url("/r/backdrop?id=${enc(t.id)}&mode=full&amount=${ap.blurAmount == null ? 1 : ap.blurAmount}&sat=1.2&b=0.62&r=${enc(curRev() || '')}&t=${enc(token)}")` : '';
+      views[1].idx = -2;
+    }
+    ensureLyrics();
+    if (fsOpen) setTimeout(() => { if (LY.state === 'lines') views[1].render(LY); lyKick(); }, 30);
+  }
+  $('lyr-btn').addEventListener('click', () => setLyrics(!lyrOn));
+  $('lyr-full').addEventListener('click', () => setFs(true));
+  $('fs-close').addEventListener('click', () => setFs(false));
+  let fsTrack = '';
+  const fsFollow = () => { const id = cur() ? cur().id : ''; if (fsOpen && id !== fsTrack) { fsTrack = id; setFs(true); } };
+
+  // ---- polling (remote: every second while visible; stream: only the PC's settings, every few seconds)
   let timer = 0;
   async function poll() {
     clearTimeout(timer);
     if (!token) return;
-    try { st = await call('/r/state'); stAt = Date.now(); paint(); retheme(st); }
-    catch (e) { if (token) { $('warn').hidden = false; $('warn').textContent = 'Lost the connection to Prism. Retrying…'; } }
-    timer = setTimeout(poll, document.hidden ? 5000 : 1000);
+    try {
+      st = await call('/r/state'); stAt = Date.now();
+      if (mode === 'stream' && st.stream === false) { toast('Streaming to phones was switched off in Prism.', 3200); setMode('remote'); }
+      paint(); retheme(view()); mediaMeta(); ensureLyrics(); fsFollow();
+    } catch (e) { if (token && mode === 'remote') { $('warn').hidden = false; $('warn').textContent = 'Lost the connection to Prism. Retrying…'; } }
+    timer = setTimeout(poll, document.hidden ? (mode === 'stream' ? 15000 : 5000) : (mode === 'stream' ? 3000 : 1000));
   }
   setInterval(tick, 250);
+  audio.addEventListener('loadedmetadata', () => { paint(); fsFollow(); });
+  audio.addEventListener('play', () => { paint(); fsFollow(); });
   document.addEventListener('visibilitychange', () => { if (!document.hidden) poll(); });
-  function start() { $('login').hidden = true; $('app').hidden = false; poll(); }
+  function start() {
+    $('login').hidden = true; $('app').hidden = false;
+    setLyrics(lyrOn);
+    if (mode === 'stream' && spCur()) spSrc(spCur(), SP.seekTo, false);         // back where it was, paused (a phone only starts sound after a tap)
+    refresh(); poll();
+  }
   if (token) start(); else showLogin();
+  window.__prism = { SP, setMode, get mode() { return mode; }, LY, audio };      // (tests)
 })();
 </script>
 </body>

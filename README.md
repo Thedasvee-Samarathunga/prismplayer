@@ -77,6 +77,7 @@ A foobar2000 inspired music player whose whole interface takes its colours from 
 * **Scrobbling:** Last.fm and ListenBrainz, with a persistent offline queue (nothing is lost when you are offline).
 * **2.2: more lyrics** from QQ Music, Genius and (optional) Musixmatch; right-click the cover to **sync lyrics yourself** (press Enter on each line), fix the **timing** (also Alt+Up / Alt+Down), **save** them as an .lrc or into the tags, mark an **instrumental**; select songs > *Search for lyrics* looks up many at once.
 * **2.2: Discord** "Listening to" status (Settings > Connect, needs a free Discord application ID) and a **phone remote** for your Wi-Fi (Settings > Connect, password protected).
+* **2.3: Phone lyrics and Stream mode**: synced lyrics on the phone page (on the cover or full screen), and a Remote | Stream switch: Stream plays your songs on the phone itself, streamed from the PC.
 * **2.2: Milkdrop** visualiser (Butterchurn, 100 presets, auto-change, fullscreen): right-click a visualiser.
 * **2.2: DSD over PCM (DoP)** to DACs that play DSD (WASAPI exclusive, bit for bit), PCM rate and low-pass choice for DSD, and **SACD disc images (.iso)** in the library (stereo / multichannel, DSD and DST).
 * **2.2: surround** — DTS hidden in WAV files is recognised; surround downmix: standard, with LFE, or Dolby Pro Logic II.

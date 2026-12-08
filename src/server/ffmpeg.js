@@ -404,12 +404,14 @@ async function findFolderCover(dir) {
 // ---------------------------------------------------------------------------------------------
 // Decoding to PCM for formats the browser can't play (virtual WAV, see server/index.js)
 // ---------------------------------------------------------------------------------------------
-function transcodePlan(track) {
-  const isDsd = track.codecName.startsWith('dsd_');
+// maxRate: the phone stream caps the rate (96 kHz: what every phone browser decodes), the window takes up to 192 kHz
+function transcodePlan(track, { maxRate = 192000 } = {}) {
+  const isDsd = (track.codecName || '').startsWith('dsd_');
   let rate = track.sampleRate;
   if (isDsd) rate = 176400;
   else if (rate > 192000) rate = rate % 44100 === 0 ? 176400 : 192000;
   if (!rate) rate = 44100;
+  if (rate > maxRate) rate = rate % 44100 === 0 ? (maxRate >= 88200 ? 88200 : 44100) : (maxRate >= 96000 ? 96000 : 48000);
   const ch = Math.min(track.channels || 2, 2);
   const bits = !isDsd && track.bits > 0 && track.bits <= 16 ? 16 : 24;
   const frames = Math.max(1, Math.round(track.duration * rate));

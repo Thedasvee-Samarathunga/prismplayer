@@ -44,7 +44,7 @@ const DEFAULT_SETTINGS = {
   // Discord Rich Presence (desktop app): appId = the user's Discord application (discord.com/developers); time = elapsed | remaining | off;
   // details / state = what the two lines say ({title} {artist} {album} {year} {albumArtist} {genre}); cover = look the album cover up on iTunes (Discord only shows web pictures)
   // phone remote (Settings > Connect): a password-protected page on the home network; control = the phone may control playback (false: it only watches)
-  remote: { enabled: false, port: 17614, passHash: '', control: true },
+  remote: { enabled: false, port: 17614, passHash: '', control: true, stream: true },
   discord: { enabled: false, appId: '', showPaused: false, time: 'elapsed', details: '{title}', state: 'by {artist}', cover: true, largeImage: '' },
   recap: { user: '' },         // Last.fm user name for the recap (defaults to the connected scrobbling account)
   // lyrics: online = look up missing / unsynced lyrics (LRCLIB always, then the other sources that are on); clean = tidy what comes from the internet;
@@ -261,9 +261,9 @@ async function startServer(opts) {
 
   // Virtual WAV: exact length is known up front, so the <audio> element can seek with Range requests.
   // Every request starts its own ffmpeg at the matching time offset.
-  async function serveTranscoded(req, res, track) {
+  async function serveTranscoded(req, res, track, planOpts) {
     if (!fs.existsSync(track.path)) return sendErr(res, 404, 'file not found');
-    const plan = ff.transcodePlan(track);
+    const plan = ff.transcodePlan(track, planOpts);
     const header = ff.wavHeader(plan);
     const total = 44 + plan.dataBytes;
     const range = parseRange(req.headers.range, total);
@@ -375,7 +375,12 @@ async function startServer(opts) {
   const serveCover = async (req, res, track, size) => sendImage(req, res, await covers.get(track, bucket(size), { signal: requestSignal(req, res) }));
   // ---- phone remote (its own listener on the home network, only while switched on)
   const remote = new RemoteService({ dataDir, getSettings, library, uiDir, host: opts.remoteHost, coverFor: (t, size) => covers.get(t, bucket(size)),
-    palette: (t, vivid) => paletteStore.get().items[`${t.id}|${t.mtime}|${vivid ? 'v' : 's'}`] || null, backdrop: (req, res, t, q) => serveBackdrop(req, res, t, q) });
+    palette: (t, vivid) => paletteStore.get().items[`${t.id}|${t.mtime}|${vivid ? 'v' : 's'}`] || null, backdrop: (req, res, t, q) => serveBackdrop(req, res, t, q),
+    lyrics: (t, o) => lyrics.get(t, o),
+    // stream mode: the file itself when the phone can play it (seekable with Range), otherwise a lossless virtual WAV (at most 96 kHz, 2 channels)
+    audio: (req, res, t, original) => (original ? serveFile(req, res, t.path, ff.MIME[path.extname(t.path).toLowerCase()] || 'application/octet-stream') : serveTranscoded(req, res, t, { maxRate: 96000 })),
+    played: (t, startedSec) => { const e = library.recordPlay(t.id, Date.now()); scrobbler.scrobble(t, startedSec).catch(() => {}); return e; },
+    nowPlaying: (t) => { scrobbler.nowPlaying(t).catch(() => {}); } });
   remote.apply().catch((e) => console.error('[remote]', e.message));
   const BACKDROP_OK = (q) => ({ mode: q.get('mode') === 'full' ? 'full' : 'window', amount: parseInt(q.get('amount') || '1', 10), sat: parseFloat(q.get('sat') || '1.5'), bright: parseFloat(q.get('b') || '0.55') });
   const serveBackdrop = async (req, res, track, q) => sendImage(req, res, await covers.backdrop(track, BACKDROP_OK(q), { signal: requestSignal(req, res) }), { maxAge: 604800 });

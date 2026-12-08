@@ -3,9 +3,9 @@
 //  * Phone remote: the server gets the now-playing state + the current playlist (PUT /api/remote/state), and passes the phone's commands
 //    to this window over an event stream (/api/remote/events). Both only run while switched on in Settings > Connect.
 import { api } from './api.js';
-import { S, on, emit, persist, activePlaylist, getPlaylist, addToPlaylist, setActive } from './state.js';
+import { S, on, emit, persist, activePlaylist, getPlaylist, addToPlaylist, setActive, createPlaylist, replacePlaylist } from './state.js';
 import { engine } from './player.js';
-import { P, toggle, stop, next, prev, seekTo, playIndex } from './playback.js';
+import { P, toggle, stop, next, prev, seekTo, playIndex, playItem } from './playback.js';
 import { ORDERS } from './queue.js';
 import { playTracks } from './actions.js';
 
@@ -28,11 +28,13 @@ export function remoteState() {
   const items = pl ? pl.items : [];
   const t = P.cur ? P.cur.track : null;
   const index = P.cur && pl ? items.findIndex((i) => i.u === P.cur.u) : -1;
+  // a window of up to 400 songs around the one that plays (long playlists: the phone still sees where it is); index counts from the playlist's top
+  const queueStart = index > 100 ? Math.min(index - 100, Math.max(0, items.length - 400)) : 0;
   return {
     track: t ? { id: t.id, title: t.title, artist: t.artist || t.albumArtist || '', album: t.album || '', duration: engine.duration || t.duration || 0, hasCover: !!t.hasCover } : null,
     playing: P.state === 'playing' || P.state === 'loading', position: P.cur ? engine.position || 0 : 0,
-    volume: S.volume, muted: !!S.muted, order: S.order, playlist: pl ? pl.name : '', index,
-    queue: items.slice(0, 200).map((i) => { const x = S.tracks.get(i.id); return x ? { id: x.id, title: x.title, artist: x.artist || x.albumArtist || '', duration: x.duration || 0 } : { id: i.id, title: '(missing)', artist: '', duration: 0 }; }),
+    volume: S.volume, muted: !!S.muted, order: S.order, playlist: pl ? pl.name : '', index, queueStart,
+    queue: items.slice(queueStart, queueStart + 400).map((i) => { const x = S.tracks.get(i.id); return x ? { id: x.id, title: x.title, artist: x.artist || x.albumArtist || '', duration: x.duration || 0 } : { id: i.id, title: '(missing)', artist: '', duration: 0 }; }),
   };
 }
 function sendState(force) {
@@ -66,9 +68,29 @@ export function runRemote(c) {
       return undefined;
     }
     case 'playTracks': return playTracks(c.ids || []);
+    case 'handoff': return handoff(c);
     case 'enqueue': { const pl = P.cur ? getPlaylist(P.cur.pid) || activePlaylist() : activePlaylist(); if (pl) addToPlaylist(pl.id, c.ids || []); return undefined; }
     default: return undefined;
   }
+}
+/**
+ * The phone was playing (stream mode) and gives the music back: the same song at the same place.
+ * Songs that came from this window's playlist play on in that playlist; anything else goes into a playlist called "From phone" (never over one of yours).
+ */
+function handoff(c) {
+  const ids = (c.ids || []).filter((id) => S.tracks.has(id));
+  if (!ids.length) return undefined;
+  const opts = { startAt: Math.max(0, Number(c.position) || 0), autoplay: c.play !== false };
+  const pl = P.cur ? getPlaylist(P.cur.pid) || activePlaylist() : activePlaylist();
+  const want = (c.ids || [])[c.index || 0];
+  if (pl && Number.isInteger(c.plIndex) && pl.items[c.plIndex] && pl.items[c.plIndex].id === want) {
+    if (S.activeId !== pl.id) setActive(pl.id);
+    return playIndex(pl.id, c.plIndex, opts);
+  }
+  let mine = S.playlists.find((p) => p.name === 'From phone');
+  if (mine) { replacePlaylist(mine.id, ids); setActive(mine.id); } else mine = createPlaylist('From phone', ids);
+  const i = Math.max(0, Math.min(mine.items.length - 1, ids.indexOf(want) >= 0 ? ids.indexOf(want) : 0));
+  return playItem(mine.id, mine.items[i].u, opts);
 }
 function openStream() {
   if (es || !remoteOn() || typeof EventSource === 'undefined') return;
