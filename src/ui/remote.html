@@ -6,6 +6,17 @@
 <meta name="theme-color" content="#0d0d10">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <title>Prism Remote</title>
+<script>
+  // Tablets (shortest side 600+ px, e.g. Galaxy Tab S8 Ultra): lay the page out 1.2x larger, evenly, in both orientations; phones as they are
+  (() => {
+    const m = document.querySelector('meta[name=viewport]');
+    const fit = () => {
+      const a = screen.width, b = screen.height, portrait = matchMedia('(orientation: portrait)').matches, w = portrait ? Math.min(a, b) : Math.max(a, b);
+      m.content = Math.min(a, b) >= 600 ? `width=${Math.round(w / 1.2)}, viewport-fit=cover` : 'width=device-width, initial-scale=1, viewport-fit=cover';
+    };
+    fit(); addEventListener('orientationchange', () => setTimeout(fit, 120)); matchMedia('(orientation: portrait)').addEventListener('change', fit);
+  })();
+</script>
 <link rel="icon" href="/icon.png">
 <link rel="apple-touch-icon" href="/icon.png">
 <style>
@@ -48,19 +59,19 @@
   /* player */
   #app { flex: 1; display: flex; flex-direction: column; min-height: 0; gap: 10px; }
   #left { display: flex; flex-direction: column; }
-  #now { padding: 14px 18px 14px; display: flex; flex-direction: column; align-items: center; gap: 12px; }
+  #now { padding: 12px 16px; display: flex; flex-direction: column; align-items: center; gap: 10px; }
   /* Remote | Stream */
   #modes { width: 100%; display: flex; gap: 3px; padding: 3px; border-radius: 12px; background: var(--panel2); }
   #modes button { flex: 1; padding: 8px 6px; border-radius: 9px; font-weight: 700; font-size: 14px; color: var(--dim); transition: background-color .2s, color .2s; }
   #modes button.on { background: var(--accent); color: var(--on-accent); }
   #modehint { color: var(--dim); font-size: 12px; font-weight: 600; margin-top: -6px; text-align: center; }
   /* the cover, with the lyrics over it exactly as in the Prism window (darkened, blurred cover + shade + lines) */
-  #cover-wrap { position: relative; width: min(70vw, 320px); aspect-ratio: 1; border-radius: 14px; overflow: hidden; background: var(--panel2); box-shadow: 0 18px 50px rgba(0,0,0,.45); transition: width .35s ease; }
+  #cover-wrap { position: relative; width: min(76vw, 420px, 34dvh); aspect-ratio: 1; border-radius: 14px; overflow: hidden; background: var(--panel2); box-shadow: 0 18px 50px rgba(0,0,0,.45); transition: width .35s ease; }
   #cover { position: absolute; inset: 0; background: center / cover no-repeat; transition: filter .45s ease, transform .45s ease; }
   #cover-shade { position: absolute; inset: 0; background: var(--cover-shade-bg); opacity: 0; transition: opacity .35s ease; pointer-events: none; }
-  #cover-lyrics { position: absolute; inset: 0; opacity: 0; pointer-events: none; transition: opacity .35s ease; --ly-size: 16px;
+  #cover-lyrics { position: absolute; inset: 0; opacity: 0; pointer-events: none; transition: opacity .35s ease; --ly-size: clamp(15px, 4.2vw, 20px);
     -webkit-mask-image: linear-gradient(transparent 0, #000 16%, #000 84%, transparent 100%); mask-image: linear-gradient(transparent 0, #000 16%, #000 84%, transparent 100%); }
-  #cover-wrap.lyr-on { width: min(100%, 62vh); background: var(--ly-bg); }
+  #cover-wrap.lyr-on { width: min(100%, 46dvh); background: var(--ly-bg); }
   #cover-wrap.lyr-on #cover { filter: var(--cover-lyr-filter); transform: scale(1.2); }
   #cover-wrap.lyr-on #cover-shade { opacity: 1; }
   #cover-wrap.lyr-on #cover-lyrics { opacity: 1; pointer-events: auto; }
@@ -111,7 +122,7 @@
   #vol { width: 100%; display: flex; align-items: center; gap: 10px; color: var(--dim); }
   #vol input { flex: 1; accent-color: var(--accent); }
   #vol svg { width: 20px; height: 20px; fill: currentColor; }
-  #right { flex: 1; display: flex; flex-direction: column; min-height: 220px; overflow: hidden; }
+  #right { flex: 1; display: flex; flex-direction: column; min-height: 200px; overflow: hidden; }
   #tabs { display: flex; gap: 4px; padding: 6px 10px 0; border-bottom: 1px solid var(--border); }
   #tabs button { padding: 10px 12px; font-weight: 700; color: var(--dim); border-bottom: 2px solid transparent; }
   #tabs button.on { color: var(--fg); border-color: var(--accent); }
@@ -165,10 +176,38 @@
   #fs-ctl { display: flex; justify-content: center; gap: 28px; }
   #fs-ctl button { width: 56px; height: 56px; display: grid; place-items: center; border-radius: 50%; color: var(--ly-fg); }
   #fs-ctl #fs-play { background: var(--ly-fg); color: var(--ly-bg); }
-  @media (min-width: 760px) and (min-height: 500px) {
-    #app { flex-direction: row; }
-    #left { width: 50%; justify-content: center; }
-    #right { flex: 1; }
+  /* landscape (phones turned sideways, tablets): the cover on the left at full height; to its right the controls, then the playlist */
+  @media (orientation: landscape) and (min-width: 640px) {
+    body { --cv: min(calc(100dvh - 20px - env(safe-area-inset-top) - env(safe-area-inset-bottom)), 54vw); }
+    #app { display: grid; grid-template-columns: var(--cv) minmax(0, 1fr); grid-template-rows: auto auto auto auto auto auto minmax(0, 1fr); column-gap: 16px; row-gap: 8px; }
+    #left, #now { display: contents; }
+    #left.panel { background: none; border: 0; box-shadow: none; }
+    #cover-wrap, #cover-wrap.lyr-on { grid-column: 1; grid-row: 1 / -1; width: var(--cv); align-self: center; justify-self: center; }
+    #warn { grid-column: 2; border-radius: 12px; }
+    #modes, #modehint, #meta, .bar, #ctl, #vol { grid-column: 2; }
+    #meta { text-align: left; } #modehint { text-align: left; margin-top: 0; }
+    #ctl { justify-content: flex-start; gap: 10px; } #ctl button { width: 48px; height: 48px; } #ctl #play { width: 62px; height: 62px; }
+    #right { grid-column: 2; min-height: 0; }
+    #cover-lyrics { --ly-size: clamp(15px, calc(var(--cv) * .045), 26px); }
+  }
+  /* short landscape (phones): the hint and the volume make room for the playlist (the phone's own buttons set the volume) */
+  @media (orientation: landscape) and (max-height: 500px) {
+    body { padding-top: calc(env(safe-area-inset-top) + 6px); padding-bottom: calc(env(safe-area-inset-bottom) + 6px); --cv: min(calc(100dvh - 12px - env(safe-area-inset-top) - env(safe-area-inset-bottom)), 46vw); }
+    #modehint, #vol { display: none; }
+    #modes button { padding: 6px; font-size: 13px; }
+    #title { font-size: 17px; }
+    #ctl button { width: 42px; height: 42px; } #ctl #play { width: 52px; height: 52px; } #ctl svg { width: 22px; height: 22px; } #ctl #play svg { width: 26px; height: 26px; }
+    #tabs button { padding: 7px 10px; }
+    .row { padding: 7px 14px; }
+    .note { padding: 10px; }
+    #vizpane { min-height: 0; } #vizbox { min-height: 120px; }
+  }
+  /* full-screen lyrics: sized by the shorter side, so a phone turned sideways still shows several lines */
+  @media (orientation: landscape) {
+    #fs-lyrics { --ly-size: clamp(20px, min(5vw, 7.5dvh), 44px); }
+    #fs-lyrics .ly-in { max-width: 70vw; }
+    .fs-top { padding-top: calc(env(safe-area-inset-top) + 10px); }
+    #fs-cover { width: 46px; height: 46px; flex-basis: 46px; }
   }
 </style>
 </head>
@@ -241,7 +280,7 @@ import { buildTheme, defaultTheme, extractPalette, toHex, lookFor } from '/js/co
 import { indexAt, stateOf, sourceLabel } from '/js/lyriclogic.js';
 import { VIZ, bandLevels } from '/js/vizlib.js';
 import { mix } from '/js/color.js';
-let curTheme = null;
+let curTheme = null, curBg = '#121212';
 const CSS_VAR = { bg: '--bg', bg2: '--bg2', panel: '--panel', panel2: '--panel2', border: '--border', fg: '--fg', dim: '--dim', accent: '--accent', accent2: '--accent2',
   selBg: '--sel-bg', selFg: '--sel-fg', selDim: '--sel-dim', accentSel: '--accent-sel', onAccent: '--on-accent', onAccent2: '--on-accent2' };
 const rgba = (c, a) => `rgba(${Math.round(c.r * 255)},${Math.round(c.g * 255)},${Math.round(c.b * 255)},${a})`;
@@ -268,7 +307,8 @@ function applyTheme(t, ap) {
   h.dataset.lyPast = ap && ap.lyPast ? ap.lyPast : 'dim'; h.dataset.lyFade = ap && ap.lyFade === false ? '0' : '1';
   const f = ap && Number.isFinite(ap.fade) ? ap.fade : 0.6;
   rs.setProperty('--theme-fade', f + 's'); rs.setProperty('--theme-fade-bd', (f ? Math.max(f, 0.3) * 1.8 : 0) + 's');
-  const meta = document.querySelector('meta[name="theme-color"]'); if (meta) meta.content = toHex(t.bg);
+  curBg = toHex(t.bg);
+  const meta = document.querySelector('meta[name="theme-color"]'); if (meta) meta.content = curBg;
 }
 let layer = null;
 function setBackdrop(url) {
@@ -529,6 +569,7 @@ let token = '';
     if (t && !SP.np) { SP.np = true; call('/r/nowplaying', { id: t.id }).catch(() => {}); }
   });
   onA('pause', () => { spSave(); paint(); report(); });
+  onA('playing', () => hostState());
   onA('seeked', () => report());
   // ---- the PC shows what plays here (and can steer it): a report on every change, and every few seconds
   let repSig = '', repAt = 0;
@@ -636,8 +677,29 @@ let token = '';
     const want = stream ? SP.i : s ? s.index : -1;
     const old = $('queue').querySelector('.row.cur'), now = $('queue').querySelector(`.row[data-i="${want}"]`);
     if (old !== now) { if (old) old.classList.remove('cur'); if (now) { now.classList.add('cur'); if (!drawQueue.seen) { now.scrollIntoView({ block: 'center' }); drawQueue.seen = true; } } }
-    tick();
+    tick(); hostState();
   }
+  // ---- the Prism Android app (android/ in the repo), when the page runs inside it: it keeps the music going with the screen off, shows the song
+  // with its controls in a notification / on the lock screen (and headphone buttons), and colours the system bars. In a browser this does nothing.
+  const host = window.PrismApp || null;
+  let hostSig = '';
+  function hostState() {
+    if (!host) return;
+    const t = cur(), sig = JSON.stringify({ stream: mode === 'stream', playing: mode === 'stream' && isPlaying(), title: t ? t.title || '' : '', artist: t ? t.artist || '' : '', color: curBg,
+      cover: t && t.id && mode === 'stream' ? new URL(`/r/cover?size=256&id=${enc(t.id)}&t=${enc(token)}`, location.href).href : '' });
+    if (sig !== hostSig) { hostSig = sig; try { host.state(sig); } catch (_) {} }
+  }
+  // the app's notification / lock screen / headphone buttons and its back key
+  window.__prismCmd = (c) => {
+    if (c === 'playpause') $('play').click(); else if (c === 'play') { if (!isPlaying()) $('play').click(); } else if (c === 'pause') { if (isPlaying()) $('play').click(); }
+    else if (c === 'next') $('next').click(); else if (c === 'prev') $('prev').click();
+    else if (c === 'back') {                     // true: the page closed something (full-screen lyrics, the big visualizer)
+      if (!$('fs').hidden) { $('fs-close').click(); return true; }
+      if ($('vizbox').classList.contains('big')) { $('vizclose').click(); return true; }
+      return false;
+    }
+    return true;
+  };
   function seekPaint(el, f) { el.querySelector('.fill').style.width = f * 100 + '%'; el.querySelector('.knob').style.left = f * 100 + '%'; }
   function tick() {
     if (dragging) return;

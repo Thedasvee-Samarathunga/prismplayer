@@ -1,6 +1,6 @@
 {
   "name": "prism-player",
-  "version": "2.3.3",
+  "version": "2.3.4",
   "description": "Prism Player",
   "main": "electron/main.js",
   "author": "Prism",

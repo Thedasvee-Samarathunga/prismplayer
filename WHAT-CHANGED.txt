@@ -1,3 +1,13 @@
+Prism 2.3.4: the phone page fits big phones and tablets, in both orientations.
+- Landscape (a phone turned sideways, tablets): the cover fills the left side at full height, the song, controls and playlist sit on the right.
+  On phones turned sideways the hint and the volume slider make room for the playlist (the phone's own buttons set the volume).
+- Portrait: the cover is sized so the playlist keeps room (nothing scrolls off the screen on a Galaxy S24 Ultra any more).
+- Tablets (shortest side 600 px or more, e.g. Galaxy Tab S8 Ultra): the whole page is laid out 1.2x larger, evenly, in both orientations.
+- Lyrics on the cover grow with the cover; full-screen lyrics are sized by the shorter side of the screen (several lines even sideways).
+- Checked at the sizes of a Galaxy S24 Ultra (384 x 832) and a Galaxy Tab S8 Ultra (1184 x 740), portrait and landscape.
+- For the Android app (coming): the page tells an app it runs in what plays (window.PrismApp.state) and takes its buttons (window.__prismCmd).
+  In a browser this does nothing.
+
 Prism 2.3.3: Stream mode starts songs faster.
 - The next song loads in the background (a second player on the phone page) while the current one plays: the end of a song and "next" start
   the next song at once (measured on a slow phone-like connection: 260 ms -> 10 ms at the end of a song, 185 ms -> 40 ms for next). Follows the
