@@ -144,6 +144,15 @@ test('remote server: off until a password is set; login (rate limited), state fr
     assert.ok(await readUntil(/playTracks/));
     const cmds = text.split('\n').filter((l) => l.startsWith('data: ')).map((l) => JSON.parse(l.slice(6)));
     assert.deepEqual(cmds, [{ cmd: 'seek', position: 1.25 }, { cmd: 'volume', volume: 1 }, { cmd: 'playTracks', ids: [t.id] }]);
+    // the page's colours: the window's colour engine + font are public files, the window's colour settings come with the state, palettes need a login
+    const cj = await fetch(R + '/js/color.js'); assert.equal(cj.status, 200); assert.match(cj.headers.get('content-type'), /javascript/); assert.match(await cj.text(), /export function buildTheme/);
+    assert.equal((await fetch(R + '/fonts/montserrat-latin.woff2')).status, 200);
+    assert.equal((await fetch(R + '/js/state.js')).status, 401, 'nothing else of the window is served');
+    assert.deepEqual(st.appearance && [st.appearance.colors, st.appearance.look], ['standard', 'flat']);
+    assert.equal((await call(`/r/palette?id=${t.id}`)).status, 401);
+    assert.deepEqual(await (await call(`/r/palette?id=${t.id}`, null, ok.token)).json(), { palette: null }, 'not measured by the window yet');
+    const bd = await fetch(`${R}/r/backdrop?id=${t.id}&mode=window&amount=1&sat=1.5&b=0.55&t=${ok.token}`);
+    assert.equal(bd.status, 200); assert.match(bd.headers.get('content-type'), /image/);
     // search + cover (token in the address for <img>)
     const s = await (await call('/r/search?q=lantern%20paper', null, ok.token)).json();
     assert.deepEqual(s.tracks.map((x) => x.id), [t.id]);
