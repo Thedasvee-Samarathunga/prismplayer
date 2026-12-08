@@ -29,12 +29,13 @@ export function styleOf(settings) {
   const look = colors === 'mono' ? 'flat' : (LOOK_MAP[a.look] || 'flat');
   const blur = colors !== 'mono' && a.blur === 'cover' ? 'cover' : 'off', amt = Number(a.blurAmount);
   const fade = Number(a.fade);
-  return { colors, look, blur, blurAmount: amt === 0 || amt === 2 ? amt : 1, square: !!a.square, perf: ['smooth', 'balanced', 'light'].includes(a.perf) ? a.perf : 'balanced', autoLight: colors !== 'mono' && !!a.autoLight, fade: Number.isFinite(fade) && fade >= 0 && fade <= 3 ? fade : 0.6 };
+  return { colors, look, blur, blurAmount: amt === 0 || amt === 2 ? amt : 1, square: !!a.square, outlines: a.outlines !== false, perf: ['smooth', 'balanced', 'light'].includes(a.perf) ? a.perf : 'balanced', autoLight: colors !== 'mono' && !!a.autoLight, fade: Number.isFinite(fade) && fade >= 0 && fade <= 3 ? fade : 0.6 };
 }
 /** Square corners: every element loses its rounding (CSS reads html[data-square]; the canvas visualisers read the same flag). */
 export function applyShape(settings) {
   const sq = !!(settings && settings.appearance && settings.appearance.square);
   document.documentElement.dataset.square = sq ? '1' : '0';
+  document.documentElement.dataset.outlines = settings && settings.appearance && settings.appearance.outlines === false ? '0' : '1';     // off: panels without their edge line
   return sq;
 }
 

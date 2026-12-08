@@ -32,6 +32,9 @@
   .panel { background: var(--panel-bg); border: 1px solid var(--border); border-radius: var(--r); box-shadow: 0 10px 30px rgba(0, 0, 0, .35); transition: background-color var(--theme-fade) ease, border-color var(--theme-fade) ease; }
   html[data-look="pastel"] .panel, html[data-look="frost"] .panel { border-color: color-mix(in srgb, #fff 60%, var(--border)); box-shadow: 0 8px 28px rgba(40, 40, 80, .10), inset 0 1px 0 rgba(255, 255, 255, .55); }
   html[data-look="glass"] .panel { border-color: color-mix(in srgb, #fff 16%, var(--border)); box-shadow: 0 8px 30px rgba(0, 0, 0, .28), inset 0 1px 0 rgba(255, 255, 255, .10); }
+  html[data-outlines="0"] .panel, html[data-outlines="0"][data-look] .panel { border-color: transparent; }
+  html[data-outlines="0"][data-look="glass"] .panel { box-shadow: 0 8px 30px rgba(0, 0, 0, .28); }
+  html[data-outlines="0"][data-look="pastel"] .panel, html[data-outlines="0"][data-look="frost"] .panel { box-shadow: 0 8px 28px rgba(40, 40, 80, .10); }
   html[data-colors="vivid"][data-look="flat"] .panel { box-shadow: 0 10px 34px rgba(0, 0, 0, .35), 0 0 0 1px color-mix(in srgb, var(--accent) 24%, transparent), 0 0 28px color-mix(in srgb, var(--accent2) 10%, transparent); }
   /* login */
   #login { margin: auto; width: min(380px, 92vw); display: flex; flex-direction: column; gap: 14px; text-align: center; padding: 26px 22px; }
@@ -261,7 +264,7 @@ function applyTheme(t, ap) {
   rs.setProperty('--ly-bg', toHex(ly.bg)); rs.setProperty('--ly-fg', toHex(ly.fg)); rs.setProperty('--ly-dim', toHex(ly.dim)); rs.setProperty('--ly-accent', toHex(ly.accent));
   rs.setProperty('color-scheme', t.light ? 'light' : 'dark');
   h.dataset.look = t.look || 'flat'; h.dataset.blur = t.blur || 'off'; h.dataset.colors = t.mode || 'standard';
-  h.dataset.square = ap && ap.square ? '1' : '0';
+  h.dataset.square = ap && ap.square ? '1' : '0'; h.dataset.outlines = ap && ap.outlines === false ? '0' : '1';
   h.dataset.lyPast = ap && ap.lyPast ? ap.lyPast : 'dim'; h.dataset.lyFade = ap && ap.lyFade === false ? '0' : '1';
   const f = ap && Number.isFinite(ap.fade) ? ap.fade : 0.6;
   rs.setProperty('--theme-fade', f + 's'); rs.setProperty('--theme-fade-bd', (f ? Math.max(f, 0.3) * 1.8 : 0) + 's');

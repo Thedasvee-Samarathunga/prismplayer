@@ -136,6 +136,7 @@ function menuDefs() {
       { label: 'Colours', submenu: [['standard', 'Album colours'], ['vivid', 'Album colours: vivid'], ['super', 'Album colours: super vivid'], ['mono', 'Black and white']].map(([id, l]) => ({ label: l, radio: styleOf(S.settings).colors === id, action: () => saveSettings({ appearance: { colors: id }, dynamicColors: id !== 'mono' }) })) },
       { label: 'Look', submenu: [['flat', 'Flat'], ['pastel', 'Pastel'], ['glass', 'Frosted glass'], ['frost', 'Frosted pastel']].map(([id, l]) => ({ label: l, radio: styleOf(S.settings).look === id, disabled: styleOf(S.settings).colors === 'mono', action: () => saveSettings({ appearance: { look: id } }) })) },
       { label: 'Square corners', checked: !!styleOf(S.settings).square, action: () => saveSettings({ appearance: { square: !styleOf(S.settings).square } }) },
+      { label: 'Panel outlines', checked: styleOf(S.settings).outlines, action: () => saveSettings({ appearance: { outlines: !styleOf(S.settings).outlines } }) },
       { label: 'Visualiser quality', submenu: [['smooth', 'Smooth (60 fps, glow)'], ['balanced', 'Balanced (30 fps)'], ['light', 'Light (20 fps, lowest load)']].map(([id, l]) => ({ label: l, radio: styleOf(S.settings).perf === id, action: () => saveSettings({ appearance: { perf: id } }) })) },
     ] },
     { label: 'Playback', items: () => [

@@ -191,6 +191,7 @@ test('phone stream: which files the phone gets as they are (else a lossless WAV)
   assert.equal(phoneCodec({ path: 'a.wav', codecName: 'pcm_f32le', channels: 2 }, can), '', 'float WAV: not every phone');
   assert.deepEqual([lookOf({ lyrics: { past: 'bright', fade: false } }).lyPast, lookOf({ lyrics: { past: 'bright', fade: false } }).lyFade], ['bright', false]);
   assert.deepEqual([lookOf({}).lyPast, lookOf({}).lyFade], ['dim', true]);
+  assert.deepEqual([lookOf({}).outlines, lookOf({ appearance: { outlines: false } }).outlines], [true, false], 'panel outlines travel to the phone');
   const ff = require('../src/server/ffmpeg');
   assert.equal(ff.transcodePlan({ codecName: 'flac', sampleRate: 192000, channels: 2, bits: 24, duration: 1 }, { maxRate: 96000 }).rate, 96000);
   assert.equal(ff.transcodePlan({ codecName: 'flac', sampleRate: 176400, channels: 2, bits: 24, duration: 1 }, { maxRate: 96000 }).rate, 88200);

@@ -363,6 +363,7 @@ export function settingsDialog({ onFoldersChanged, tab: startTab } = {}) {
       <label class="check"><input type="checkbox" id="ap-autolight"> Light look for bright covers (Flat becomes Pastel, Frosted glass becomes Frosted pastel)</label>
       <div class="field"><label for="ap-fade">When the song changes, the colours change</label><select id="ap-fade"><option value="0">At once</option><option value="0.3">Quickly (0.3 s)</option><option value="0.6">Smoothly (0.6 s)</option><option value="1.2">Slowly (1.2 s)</option><option value="2">Very slowly (2 s)</option></select></div>
       <label class="check"><input type="checkbox" id="ap-square"> Square corners (no rounded borders on any element)</label>
+      <label class="check"><input type="checkbox" id="ap-outlines"> Outlines around the panels (off: the panels sit flush, with no edge line, in every look)</label>
       <label class="check"><input type="checkbox" id="ap-sidefull"> Show a visualiser under the Now playing panel</label>
       <p class="note">Switch the second one off and the Now playing panel stretches the whole height of the window; the visualisers then sit under the library and the queue only.</p>
       <div class="field" style="margin-top:20px"><span class="lab">Visualisers</span></div>
@@ -381,7 +382,7 @@ export function settingsDialog({ onFoldersChanged, tab: startTab } = {}) {
       q('#ap-note').textContent = st.colors === 'mono' ? 'Black and white is always flat.' : '';
       q('#ap-blur').checked = st.blur === 'cover'; q('#ap-blur').disabled = st.colors === 'mono';
       q('#ap-blur-amt').value = String(st.blurAmount); q('#ap-blur-amt').disabled = st.colors === 'mono';
-      q('#ap-square').checked = !!st.square;
+      q('#ap-square').checked = !!st.square; q('#ap-outlines').checked = st.outlines;
       q('#ap-autolight').checked = !!(S.settings.appearance && S.settings.appearance.autoLight); q('#ap-autolight').disabled = st.colors === 'mono';
       q('#ap-fade').value = String([0, 0.3, 0.6, 1.2, 2].includes(st.fade) ? st.fade : 0.6);
       q('#ap-sidefull').checked = !S.layout.sideFull; q('#ap-sidefull').disabled = !!S.layout.hideViz;
@@ -396,6 +397,7 @@ export function settingsDialog({ onFoldersChanged, tab: startTab } = {}) {
     q('#ap-blur').addEventListener('change', async (e) => { await saveSettings({ appearance: { blur: e.target.checked ? 'cover' : 'off' } }); paint(); });
     q('#ap-blur-amt').addEventListener('change', async (e) => { await saveSettings({ appearance: { blurAmount: Number(e.target.value) } }); paint(); });
     q('#ap-square').addEventListener('change', async (e) => { await saveSettings({ appearance: { square: e.target.checked } }); paint(); });
+    q('#ap-outlines').addEventListener('change', async (e) => { await saveSettings({ appearance: { outlines: e.target.checked } }); paint(); });
     q('#ap-autolight').addEventListener('change', async (e) => { await saveSettings({ appearance: { autoLight: e.target.checked } }); paint(); });
     q('#ap-fade').addEventListener('change', async (e) => { await saveSettings({ appearance: { fade: Number(e.target.value) } }); paint(); });
     q('#ap-vcount').addEventListener('change', (e) => { vizApi.setCount(Number(e.target.value)); paint(); });

@@ -28,7 +28,7 @@ function lookOf(settings) {
   const look = colors === 'mono' ? 'flat' : LOOK[a.look] || 'flat';
   const amt = Number(a.blurAmount), fade = Number(a.fade);
   const ly = (settings && settings.lyrics) || {};
-  return { colors, look, blur: colors !== 'mono' && a.blur === 'cover' ? 'cover' : 'off', blurAmount: amt === 0 || amt === 2 ? amt : 1, square: !!a.square,
+  return { colors, look, blur: colors !== 'mono' && a.blur === 'cover' ? 'cover' : 'off', blurAmount: amt === 0 || amt === 2 ? amt : 1, square: !!a.square, outlines: a.outlines !== false,
     autoLight: colors !== 'mono' && !!a.autoLight, fade: Number.isFinite(fade) && fade >= 0 && fade <= 3 ? fade : 0.6,
     lyPast: ['dim', 'faint', 'bright'].includes(ly.past) ? ly.past : 'dim', lyFade: ly.fade !== false };       // how sung lyric lines look (Settings › Lyrics)
 }

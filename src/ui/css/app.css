@@ -675,3 +675,9 @@ html[data-look="glass"] .menu, html[data-look="glass"] .modal { border-color: co
 .cache-row b { font-weight: 700; }
 .cache-row span { color: var(--dim); font-size: 11.5px; font-weight: 600; }
 .cache-row .btn { padding: 4px 11px; font-size: 11.5px; }
+
+/* Panel outlines off (Settings > Appearance): no edge line and no light rim on the panels, in every look; the soft shadow stays so panels still float */
+html[data-outlines="0"] .panel { border-color: transparent; }
+html[data-outlines="0"][data-look="glass"] .panel { border-color: transparent; box-shadow: 0 8px 30px rgba(0, 0, 0, .28); }
+html[data-outlines="0"][data-look="pastel"] .panel, html[data-outlines="0"][data-look="frost"] .panel { border-color: transparent; box-shadow: 0 8px 28px rgba(40, 40, 80, .10); }
+html[data-outlines="0"][data-colors="vivid"][data-look="flat"] .panel { box-shadow: 0 10px 34px rgba(0, 0, 0, .35), 0 0 28px color-mix(in srgb, var(--accent2) 10%, transparent); }
