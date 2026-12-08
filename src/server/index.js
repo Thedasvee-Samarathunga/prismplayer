@@ -374,7 +374,8 @@ async function startServer(opts) {
   }
   const serveCover = async (req, res, track, size) => sendImage(req, res, await covers.get(track, bucket(size), { signal: requestSignal(req, res) }));
   // ---- phone remote (its own listener on the home network, only while switched on)
-  const remote = new RemoteService({ dataDir, getSettings, library, uiDir, host: opts.remoteHost, coverFor: (t, size) => covers.get(t, bucket(size)) });
+  const remote = new RemoteService({ dataDir, getSettings, library, uiDir, host: opts.remoteHost, coverFor: (t, size) => covers.get(t, bucket(size)),
+    palette: (t, vivid) => paletteStore.get().items[`${t.id}|${t.mtime}|${vivid ? 'v' : 's'}`] || null, backdrop: (req, res, t, q) => serveBackdrop(req, res, t, q) });
   remote.apply().catch((e) => console.error('[remote]', e.message));
   const BACKDROP_OK = (q) => ({ mode: q.get('mode') === 'full' ? 'full' : 'window', amount: parseInt(q.get('amount') || '1', 10), sat: parseFloat(q.get('sat') || '1.5'), bright: parseFloat(q.get('b') || '0.55') });
   const serveBackdrop = async (req, res, track, q) => sendImage(req, res, await covers.backdrop(track, BACKDROP_OK(q), { signal: requestSignal(req, res) }), { maxAge: 604800 });

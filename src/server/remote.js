@@ -16,6 +16,19 @@ const { JsonStore } = require('./store');
 
 const TOKEN_DAYS = 60;
 const MAX_FAILS = 6, FAIL_WINDOW_MS = 60 * 1000;          // per address: this many wrong passwords a minute, then wait
+// Public files the remote page uses (the same colour engine and font as the Prism window: the phone gets exactly the same themes)
+const PUBLIC = { '/js/color.js': ['js/color.js', 'text/javascript; charset=utf-8'], '/fonts/montserrat-latin.woff2': ['fonts/montserrat-latin.woff2', 'font/woff2'], '/fonts/montserrat-latin-ext.woff2': ['fonts/montserrat-latin-ext.woff2', 'font/woff2'] };
+/** the window's colour settings, as theme.js styleOf() reads them (the phone builds the same theme from the same cover) */
+function lookOf(settings) {
+  const a = (settings && settings.appearance) || {};
+  let colors = a.colors === 'vivid' ? 'vivid' : a.colors === 'super' ? 'super' : a.colors === 'mono' ? 'mono' : 'standard';
+  if (settings && settings.dynamicColors === false) colors = 'mono';
+  const LOOK = { flat: 'flat', pastel: 'pastel', glass: 'glass', frost: 'frost', liquid: 'flat' };
+  const look = colors === 'mono' ? 'flat' : LOOK[a.look] || 'flat';
+  const amt = Number(a.blurAmount), fade = Number(a.fade);
+  return { colors, look, blur: colors !== 'mono' && a.blur === 'cover' ? 'cover' : 'off', blurAmount: amt === 0 || amt === 2 ? amt : 1, square: !!a.square,
+    autoLight: colors !== 'mono' && !!a.autoLight, fade: Number.isFinite(fade) && fade >= 0 && fade <= 3 ? fade : 0.6 };
+}
 const COMMANDS = new Set(['playpause', 'play', 'pause', 'next', 'prev', 'stop', 'seek', 'volume', 'mute', 'order', 'playIndex', 'playTracks', 'enqueue']);
 
 /** 'scrypt$<salt hex>$<hash hex>' for a password */
@@ -142,6 +155,14 @@ class RemoteService {
         'Content-Security-Policy': "default-src 'self'; img-src 'self' data: blob:; style-src 'unsafe-inline' 'self'; script-src 'unsafe-inline' 'self'; connect-src 'self'; frame-ancestors 'none'" });
       return res.end(buf);
     }
+    if (PUBLIC[p]) {
+      try {
+        const [f, type] = PUBLIC[p];
+        const buf = await fs.promises.readFile(path.join(this.o.uiDir, f));
+        res.writeHead(200, { 'Content-Type': type, 'Cache-Control': f.startsWith('fonts') ? 'max-age=604800' : 'no-cache', 'Content-Length': buf.length });
+        return res.end(buf);
+      } catch (_) { return send(res, 404, { error: 'not found' }); }
+    }
     if (p === '/icon.png' || p === '/icon.svg') {
       try { const buf = await fs.promises.readFile(path.join(this.o.uiDir, p.slice(1))); res.writeHead(200, { 'Content-Type': p.endsWith('png') ? 'image/png' : 'image/svg+xml', 'Cache-Control': 'max-age=86400' }); return res.end(buf); } catch (_) { return send(res, 404, { error: 'not found' }); }
     }
@@ -165,7 +186,9 @@ class RemoteService {
       case '/r/state': {
         const s = this.state;
         const pos = s.playing ? s.position + (Date.now() - s.at) / 1000 : s.position;
-        return send(res, 200, Object.assign({}, s, { position: s.track ? Math.min(pos, s.track.duration || pos) : 0, windows: this.ui.size, control: c.control !== false }));
+        const t = s.track && this.o.library.get(s.track.id);
+        return send(res, 200, Object.assign({}, s, { position: s.track ? Math.min(pos, s.track.duration || pos) : 0, windows: this.ui.size, control: c.control !== false,
+          appearance: lookOf(this.o.getSettings()), coverRev: t ? `${t.mtime || 0}` : '' }));
       }
       case '/r/cmd': {
         if (req.method !== 'POST') return send(res, 405, { error: 'POST only' });
@@ -203,6 +226,16 @@ class RemoteService {
         if (!r || !r.buf) { res.writeHead(404); return res.end(); }
         res.writeHead(200, { 'Content-Type': r.type || 'image/jpeg', 'Cache-Control': 'private, max-age=3600', 'Content-Length': r.buf.length });
         return res.end(r.buf);
+      }
+      case '/r/palette': {                         // the cover's palette as the window measured it (null: the phone measures the cover itself)
+        const t = this.o.library.get(q.get('id') || '');
+        if (!t) return send(res, 404, { error: 'unknown track' });
+        return send(res, 200, { palette: this.o.palette ? this.o.palette(t, q.get('vivid') === '1') : null });
+      }
+      case '/r/backdrop': {                        // the blurred cover behind the page (the same picture the window shows, made once by the server)
+        const t = this.o.library.get(q.get('id') || '');
+        if (!t || !this.o.backdrop) { res.writeHead(404); return res.end(); }
+        return this.o.backdrop(req, res, t, q);
       }
       case '/r/logout': { const items = this.tokens.get().items; for (const k of Object.keys(items)) if (items[k] === tok) delete items[k]; this.tokens.saveSoon(); return send(res, 200, { ok: true }); }
       default: return send(res, 404, { error: 'not found' });
