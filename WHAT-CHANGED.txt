@@ -1,3 +1,10 @@
+Prism 2.2.1: the phone remote wears Prism's colours. Copy these files over the repo and commit.
+- The phone page is coloured exactly like the Prism window: the cover of the song that plays, the window's colour mode (album / vivid / super vivid /
+  black & white), its look (Flat, Frosted glass, Pastel, Frosted pastel, and the light look for bright covers), square corners, the colour fade speed,
+  and the same blurred cover behind it. It uses the window's own colour engine (color.js, served read-only to the phone) and the cover palettes the
+  window already measured, so both show the same colours. The Montserrat font too.
+- Remote: new routes /js/color.js and /fonts/* (public, read-only), /r/palette and /r/backdrop (need the remote login); /r/state also says the window's colour settings.
+
 Prism 2.2.0: the foobar2000 components, the Prism way. Copy these files over the repo and commit (nothing binary changed).
 
 Lyrics (from OpenLyrics)
