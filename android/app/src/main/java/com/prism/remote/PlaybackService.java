@@ -32,19 +32,25 @@ public class PlaybackService extends Service {
     private static final String CHANNEL = "playback", ACT_PREV = "prev", ACT_TOGGLE = "playpause", ACT_NEXT = "next";
     private static final int NOTE_ID = 1;
     private static PlaybackService running;
-    private static boolean pendPlaying;
-    private static String pendTitle = "", pendArtist = "", pendCover = "";
+    private static boolean pendPlaying, pendBuffering;
+    private static String pendTitle = "", pendArtist = "", pendAlbum = "", pendCover = "";
+    private static long pendPos = -1, pendDur = 0;
+    private static final long PAUSED_KEEP_MS = 10 * 60 * 1000L;   // paused: the notification stays a media notification this long (then it can be swiped)
 
     private MediaSession session;
     private PowerManager.WakeLock wake;
     private WifiManager.WifiLock wifi;
-    private boolean playing;
-    private String title = "", artist = "", coverUrl = "";
+    private boolean playing, buffering;
+    private long position = -1, duration = 0;
+    private String title = "", artist = "", album = "", coverUrl = "";
+    private final android.os.Handler main = new android.os.Handler(android.os.Looper.getMainLooper());
+    private final Runnable letGo = () -> { if (!playing && Build.VERSION.SDK_INT >= 24) stopForeground(Service.STOP_FOREGROUND_DETACH); };
     private Bitmap cover;
 
     /** the page's state: starts the service when the music starts on this phone, updates it after that */
-    static void update(Context c, boolean play, String title, String artist, String cover) {
-        pendPlaying = play; pendTitle = title == null ? "" : title; pendArtist = artist == null ? "" : artist; pendCover = cover == null ? "" : cover;
+    static void update(Context c, boolean play, boolean buffering, String title, String artist, String album, String cover, long posMs, long durMs) {
+        pendPlaying = play; pendBuffering = buffering; pendTitle = title == null ? "" : title; pendArtist = artist == null ? "" : artist;
+        pendAlbum = album == null ? "" : album; pendCover = cover == null ? "" : cover; pendPos = posMs; pendDur = durMs;
         if (running != null) { running.apply(); return; }
         if (!play) return;                       // nothing plays here yet: no notification
         Intent i = new Intent(c, PlaybackService.class);
@@ -67,6 +73,7 @@ public class PlaybackService extends Service {
             @Override public void onSkipToNext() { MainActivity.command("next"); }
             @Override public void onSkipToPrevious() { MainActivity.command("prev"); }
             @Override public void onStop() { MainActivity.command("pause"); }
+            @Override public void onSeekTo(long pos) { position = pos; publishState(); MainActivity.command("seek:" + (pos / 1000.0)); }
         });
         session.setActive(true);
         wake = ((PowerManager) getSystemService(POWER_SERVICE)).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "prism:stream");
@@ -89,27 +96,38 @@ public class PlaybackService extends Service {
     }
 
     private void apply() {
-        playing = pendPlaying; title = pendTitle; artist = pendArtist;
+        playing = pendPlaying; buffering = pendBuffering; title = pendTitle; artist = pendArtist; album = pendAlbum;
+        if (pendPos >= 0) position = pendPos;
+        duration = pendDur;
         if (!pendCover.equals(coverUrl)) { coverUrl = pendCover; cover = null; loadCover(coverUrl); }
         // awake while the music plays (screen off: the stream and the page go on); free again when paused
         if (playing) { if (!wake.isHeld()) wake.acquire(6 * 60 * 60 * 1000L); if (!wifi.isHeld()) wifi.acquire(); }
         else { if (wake.isHeld()) wake.release(); if (wifi.isHeld()) wifi.release(); }
+        // the song: title, artist, album, cover and its length (the length gives the notification and lock screen their progress bar)
         MediaMetadata.Builder md = new MediaMetadata.Builder()
                 .putString(MediaMetadata.METADATA_KEY_TITLE, title)
-                .putString(MediaMetadata.METADATA_KEY_ARTIST, artist);
+                .putString(MediaMetadata.METADATA_KEY_ARTIST, artist)
+                .putString(MediaMetadata.METADATA_KEY_ALBUM, album)
+                .putLong(MediaMetadata.METADATA_KEY_DURATION, duration > 0 ? duration : -1);
         if (cover != null) md.putBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART, cover);
         session.setMetadata(md.build());
+        publishState();
+        // playing, and for 10 minutes after a pause: a media notification that stays (Android does not end the app meanwhile, and play on the
+        // lock screen still works); after that, a paused one can be swiped away
+        main.removeCallbacks(letGo);
+        if (Build.VERSION.SDK_INT >= 29) startForeground(NOTE_ID, build(), ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK);
+        else startForeground(NOTE_ID, build());
+        if (!playing) main.postDelayed(letGo, PAUSED_KEEP_MS);
+    }
+
+    /** the position at this moment; Android moves the bar on by itself while it plays (speed 1), so this is sent only on changes */
+    private void publishState() {
+        int st = buffering ? PlaybackState.STATE_BUFFERING : playing ? PlaybackState.STATE_PLAYING : PlaybackState.STATE_PAUSED;
         session.setPlaybackState(new PlaybackState.Builder()
-                .setActions(PlaybackState.ACTION_PLAY | PlaybackState.ACTION_PAUSE | PlaybackState.ACTION_PLAY_PAUSE | PlaybackState.ACTION_SKIP_TO_NEXT | PlaybackState.ACTION_SKIP_TO_PREVIOUS)
-                .setState(playing ? PlaybackState.STATE_PLAYING : PlaybackState.STATE_PAUSED, PlaybackState.PLAYBACK_POSITION_UNKNOWN, 1f)
+                .setActions(PlaybackState.ACTION_PLAY | PlaybackState.ACTION_PAUSE | PlaybackState.ACTION_PLAY_PAUSE | PlaybackState.ACTION_SKIP_TO_NEXT
+                        | PlaybackState.ACTION_SKIP_TO_PREVIOUS | PlaybackState.ACTION_SEEK_TO | PlaybackState.ACTION_STOP)
+                .setState(st, position >= 0 ? position : PlaybackState.PLAYBACK_POSITION_UNKNOWN, playing && !buffering ? 1f : 0f, android.os.SystemClock.elapsedRealtime())
                 .build());
-        getSystemService(NotificationManager.class).notify(NOTE_ID, build());
-        // paused: the notification can be swiped away (the service ends then, or when the app leaves Stream mode)
-        if (!playing && Build.VERSION.SDK_INT >= 24) stopForeground(Service.STOP_FOREGROUND_DETACH);
-        else if (playing) {
-            if (Build.VERSION.SDK_INT >= 29) startForeground(NOTE_ID, build(), ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK);
-            else startForeground(NOTE_ID, build());
-        }
     }
 
     private void loadCover(String url) {
@@ -155,6 +173,7 @@ public class PlaybackService extends Service {
     @Override
     public void onDestroy() {
         running = null;
+        main.removeCallbacks(letGo);
         if (wake.isHeld()) wake.release();
         if (wifi.isHeld()) wifi.release();
         session.setActive(false);

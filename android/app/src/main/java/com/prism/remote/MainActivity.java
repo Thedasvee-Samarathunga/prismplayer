@@ -178,7 +178,8 @@ public class MainActivity extends Activity {
                     boolean stream = o.optBoolean("stream"), play = o.optBoolean("playing");
                     bars(o.optString("color", "#121212"));
                     if (stream && play && !askedNotify) askNotifications();
-                    if (stream) PlaybackService.update(MainActivity.this, play, o.optString("title"), o.optString("artist"), o.optString("cover"));
+                    if (stream) PlaybackService.update(MainActivity.this, play, o.optBoolean("buffering"), o.optString("title"), o.optString("artist"), o.optString("album"),
+                            o.optString("cover"), o.optLong("position", -1), o.optLong("duration", 0));
                     else if (streaming) PlaybackService.stop(MainActivity.this);
                     streaming = stream;
                     playing = stream && play;
@@ -222,7 +223,11 @@ public class MainActivity extends Activity {
     static void command(String c) {
         MainActivity a = current.get();
         if (a == null || a.web == null) return;
-        a.runOnUiThread(() -> a.web.evaluateJavascript("window.__prismCmd && window.__prismCmd('" + c + "')", null));
+        a.runOnUiThread(() -> {
+            // the page may be resting (paused in the background): wake it first, or play from the lock screen would do nothing
+            a.web.onResume(); a.web.resumeTimers();
+            a.web.evaluateJavascript("window.__prismCmd && window.__prismCmd('" + c.replace("'", "") + "')", null);
+        });
     }
 
     @Override

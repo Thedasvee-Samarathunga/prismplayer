@@ -798,16 +798,25 @@ let token = '';
   // with its controls in a notification / on the lock screen (and headphone buttons), and colours the system bars. In a browser this does nothing.
   const host = window.PrismApp || null;
   let hostSig = '';
-  function hostState() {
+  // pos: with every report the app gets the exact position, so the notification's progress bar is right (Android moves it on by itself while
+  // playing); sent on any change of song, play / pause, a jump, a stall, and not otherwise
+  function hostState(force) {
     if (!host) return;
-    const t = cur(), sig = JSON.stringify({ stream: mode === 'stream', playing: mode === 'stream' && isPlaying(), title: t ? t.title || '' : '', artist: t ? t.artist || '' : '', color: curBg,
-      cover: t && t.id && mode === 'stream' ? new URL(`/r/cover?size=256&id=${enc(t.id)}&t=${enc(token)}`, location.href).href : '' });
-    if (sig !== hostSig) { hostSig = sig; try { host.state(sig); } catch (_) {} }
+    const t = cur(), stream = mode === 'stream', d = stream ? curDur() : 0;
+    const base = { stream, playing: stream && isPlaying(), buffering: stream && !audio.paused && audio.readyState < 3, title: t ? t.title || '' : '', artist: t ? t.artist || '' : '',
+      album: t ? t.album || '' : '', color: curBg, duration: Math.round(d * 1000),
+      cover: t && t.id && stream ? new URL(`/r/cover?size=512&id=${enc(t.id)}&t=${enc(token)}`, location.href).href : '' };
+    const sig = JSON.stringify(base);
+    if (sig === hostSig && !force) return;
+    hostSig = sig;
+    try { host.state(JSON.stringify(Object.assign(base, { position: Math.round((stream ? curPos() : 0) * 1000) }))); } catch (_) {}
   }
+  for (const ev of ['playing', 'pause', 'seeked', 'waiting', 'durationchange']) onA(ev, () => hostState(true));
   // the app's notification / lock screen / headphone buttons and its back key
   window.__prismCmd = (c) => {
     if (c === 'playpause') $('play').click(); else if (c === 'play') { if (!isPlaying()) $('play').click(); } else if (c === 'pause') { if (isPlaying()) $('play').click(); }
     else if (c === 'next') $('next').click(); else if (c === 'prev') $('prev').click();
+    else if (c.startsWith('seek:')) { const p = Number(c.slice(5)); if (Number.isFinite(p) && cur()) seekTo(Math.max(0, p)); }
     else if (c === 'back') {                     // true: the page closed something (full-screen lyrics, the big visualizer)
       if (!$('fs').hidden) { $('fs-close').click(); return true; }
       if ($('vizbox').classList.contains('big')) { $('vizclose').click(); return true; }

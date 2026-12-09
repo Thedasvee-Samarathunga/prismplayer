@@ -1,3 +1,12 @@
+Prism 2.3.6: a proper music notification in the Android app.
+- The notification, the lock screen and Samsung's Now bar show the song's progress (its length and the exact position, sent on every
+  change: play, pause, a jump, a new song, a stall) and the bar can be dragged to jump; the album is shown, the cover is sharper (512 px).
+- Play / pause / previous / next / seek from the notification or the lock screen also work after the app was paused in the background
+  (it wakes the page before passing the button on).
+- Paused: the notification stays a media notification for 10 minutes (Android leaves the app alone meanwhile), then it can be swiped away.
+- While a song is loading the notification shows it as buffering (the bar waits instead of running ahead).
+- Needs the new Prism on the PC (the page) and the new APK (Android app build 4 or later).
+
 Prism 2.3.5: Stream mode that keeps playing on slow Wi-Fi.
 - Auto quality (the new menu next to Remote | Stream): the phone measures the Wi-Fi (a small speed check, then how the music arrives) and
   plays each song at the best quality the link carries with room to spare: the file itself / lossless, or a constant-bitrate MP3 at
