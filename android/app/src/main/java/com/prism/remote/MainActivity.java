@@ -185,9 +185,21 @@ public class MainActivity extends Activity {
     private void onNowPlaying(String title, String artist, String line, String next) {
         main.post(() -> {
             nowSong.setText(title.isEmpty() ? "Nothing is playing on this phone" : artist.isEmpty() ? title : title + "  ·  " + artist);
-            nowLine.setText(line.isEmpty() ? LyricsWidget.DOTS : line);
-            nowNext.setText(next);
-            nowNext.setVisibility(next.isEmpty() ? View.GONE : View.VISIBLE);
+            String l = line.isEmpty() ? LyricsWidget.DOTS : line;
+            if (l.contentEquals(nowLine.getText()) && next.contentEquals(nowNext.getText())) return;
+            // a smooth scroll: the lines slide up and fade out, the new ones slide up into place
+            float d = dp(18);
+            android.view.animation.Interpolator out = new android.view.animation.AccelerateInterpolator(1.5f), in = new android.view.animation.DecelerateInterpolator(2f);
+            nowLine.animate().cancel(); nowNext.animate().cancel();
+            nowNext.animate().translationY(-d).alpha(0f).setDuration(200).setInterpolator(out).start();
+            nowLine.animate().translationY(-d).alpha(0f).setDuration(200).setInterpolator(out).withEndAction(() -> {
+                nowLine.setText(l);
+                nowNext.setText(next);
+                nowNext.setVisibility(next.isEmpty() ? View.GONE : View.VISIBLE);
+                nowLine.setTranslationY(d); nowNext.setTranslationY(d * 1.6f);
+                nowLine.animate().translationY(0).alpha(1f).setDuration(380).setInterpolator(in).start();
+                nowNext.animate().translationY(0).alpha(1f).setDuration(460).setInterpolator(in).start();
+            }).start();
         });
     }
 

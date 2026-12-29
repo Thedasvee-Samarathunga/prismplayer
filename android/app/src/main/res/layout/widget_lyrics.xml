@@ -1,13 +1,28 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- the lyrics widget: one picture, drawn by LyricsWidget.render at the widget's exact size (Plus Jakarta Sans, any colour) -->
+<!-- the lyrics widget: two pictures (drawn by LyricsWidget.render at the widget's exact size); a new line slides the next picture in -->
 <FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:id="@+id/lyrics_root"
     android:layout_width="match_parent"
-    android:layout_height="match_parent">
-    <ImageView
-        android:id="@+id/lyrics_image"
+    android:layout_height="match_parent"
+    android:clipChildren="true">
+    <ViewFlipper
+        android:id="@+id/lyrics_flipper"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
-        android:scaleType="fitCenter"
-        android:contentDescription="@string/widget_name" />
+        android:inAnimation="@anim/lyric_in"
+        android:outAnimation="@anim/lyric_out"
+        android:measureAllChildren="false">
+        <ImageView
+            android:id="@+id/lyrics_a"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:scaleType="fitCenter"
+            android:contentDescription="@string/widget_name" />
+        <ImageView
+            android:id="@+id/lyrics_b"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:scaleType="fitCenter"
+            android:contentDescription="@string/widget_name" />
+    </ViewFlipper>
 </FrameLayout>

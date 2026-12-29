@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- the new line glides up into place (with the next ones under it) as the old picture glides away: a smooth scroll -->
+<set xmlns:android="http://schemas.android.com/apk/res/android"
+    android:interpolator="@android:interpolator/decelerate_cubic"
+    android:duration="520">
+    <translate android:fromYDelta="28%" android:toYDelta="0%" />
+    <alpha android:fromAlpha="0.0" android:toAlpha="1.0" />
+</set>

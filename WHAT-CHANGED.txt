@@ -1,3 +1,8 @@
+Prism 2.4.2: lyrics scroll smoothly on Android.
+- The lyrics widget: a new line scrolls in (the lines slide up as the next one glides into place, with a fade) instead of jumping.
+  It is drawn only when the line changes (a lighter widget: before, it was redrawn every few seconds even on the same line).
+- The app's home screen (Now playing): the line and the next one slide up the same way.
+
 Prism 2.4.1: the Android app opens on a home screen.
 - No address to type at the start: the app opens on its home screen with
   - Now playing: the song playing on the phone (any app) and the line being sung, live ("..." when there are no lyrics);

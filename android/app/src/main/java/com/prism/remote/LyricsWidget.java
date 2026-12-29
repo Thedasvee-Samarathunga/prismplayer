@@ -59,13 +59,13 @@ public class LyricsWidget extends AppWidgetProvider {
     }
 
     @Override
-    public void onUpdate(Context c, AppWidgetManager m, int[] ids) { refresh(c); }
+    public void onUpdate(Context c, AppWidgetManager m, int[] ids) { for (int id : ids) forget(id); refresh(c); }      // (the home screen restarted: draw in full)
     @Override
-    public void onAppWidgetOptionsChanged(Context c, AppWidgetManager m, int id, Bundle o) { refresh(c); }     // resized: drawn again at the new size
+    public void onAppWidgetOptionsChanged(Context c, AppWidgetManager m, int id, Bundle o) { looks.remove(id); refresh(c); }     // resized: drawn again at the new size
     @Override
     public void onDeleted(Context c, int[] ids) {
         SharedPreferences.Editor e = c.getSharedPreferences("widgets", Context.MODE_PRIVATE).edit();
-        for (int id : ids) for (String k : new String[] { "color", "align", "bg", "shadow", "step" }) e.remove(id + "." + k);
+        for (int id : ids) { forget(id); for (String k : new String[] { "color", "align", "bg", "shadow", "step" }) e.remove(id + "." + k); }
         e.apply();
     }
 
@@ -79,20 +79,52 @@ public class LyricsWidget extends AppWidgetProvider {
         show(c, null, access ? View.dots("") : View.dots("Tap to set up"));
     }
 
-    /** onlyStyle: a View per style (null: the same view for all) */
+    // per widget: which of its two pictures shows, what it shows (the words) and how (style and size)
+    private static final java.util.Map<Integer, Integer> shown = new java.util.HashMap<>();
+    private static final java.util.Map<Integer, String> words = new java.util.HashMap<>(), looks = new java.util.HashMap<>();
+    private static final int[] PICS = { R.id.lyrics_a, R.id.lyrics_b };
+
+    /** what is on screen: the hint and the lines around the sung one (a redraw that would show the same is skipped) */
+    static String wordsOf(View v) {
+        StringBuilder b = new StringBuilder(v.hint).append('|').append(v.cur).append('|');
+        for (int i = Math.max(0, v.cur - 1); i < Math.min(v.lines.size(), v.cur + 4); i++) b.append(v.lines.get(i)).append('\n');
+        return b.toString();
+    }
+
+    /**
+     * Shows the view on the widgets (only: these, or null for all). A new line scrolls in: the next picture slides up into place as the old one
+     * slides away (the flipper's animations). The same line in a new style or size is redrawn in place; the same line again is not sent at all.
+     */
     static void show(Context c, int[] only, View v) {
         AppWidgetManager m = AppWidgetManager.getInstance(c);
+        String w = wordsOf(v);
         for (int id : only != null ? only : ids(c)) {
             int[] px = sizePx(c, m, id);
-            Bitmap bm = render(c, Style.of(c, id), v, px[0], px[1], px[2] / 100f);
+            Style st = Style.of(c, id);
+            String look = st.color + "/" + st.align + "/" + st.background + "/" + st.shadow + "/" + px[0] + "x" + px[1];
+            boolean sameLook = look.equals(looks.get(id)), sameWords = w.equals(words.get(id));
+            if (sameLook && sameWords) continue;
+            Bitmap bm = render(c, st, v, px[0], px[1], px[2] / 100f);
             RemoteViews rv = new RemoteViews(c.getPackageName(), R.layout.widget_lyrics);
-            rv.setImageViewBitmap(R.id.lyrics_image, bm);
-            rv.setContentDescription(R.id.lyrics_image, v.lines.isEmpty() ? DOTS : v.lines.get(v.cur));
+            Integer cur = shown.get(id);
+            int now;
+            if (cur == null || !sameLook) {                       // first time, or a new size / style: both pictures, no movement
+                now = cur == null ? 0 : cur;
+                rv.setImageViewBitmap(PICS[0], bm); rv.setImageViewBitmap(PICS[1], bm);
+            } else {                                              // a new line: into the hidden picture, which then slides in
+                now = 1 - cur;
+                rv.setImageViewBitmap(PICS[now], bm);
+            }
+            rv.setDisplayedChild(R.id.lyrics_flipper, now);
+            String desc = v.lines.isEmpty() ? DOTS : v.lines.get(v.cur);
+            rv.setContentDescription(PICS[0], desc); rv.setContentDescription(PICS[1], desc);
             Intent edit = new Intent(c, WidgetConfigActivity.class).putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, id).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
             rv.setOnClickPendingIntent(R.id.lyrics_root, PendingIntent.getActivity(c, id, edit, PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT));
-            try { m.updateAppWidget(id, rv); } catch (Exception ignored) { }
+            try { m.updateAppWidget(id, rv); shown.put(id, now); words.put(id, w); looks.put(id, look); } catch (Exception ignored) { }
         }
     }
+    /** forget what a widget shows (it is drawn in full next time: resized, restyled, re-added) */
+    static void forget(int id) { shown.remove(id); words.remove(id); looks.remove(id); }
 
     /** the widget's size now, in pixels (the size for the current orientation), and the scale used (x100) */
     static int[] sizePx(Context c, AppWidgetManager m, int id) {
