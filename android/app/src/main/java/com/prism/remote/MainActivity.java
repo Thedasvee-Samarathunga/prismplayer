@@ -186,6 +186,12 @@ public class MainActivity extends Activity {
                 } catch (Exception ignored) { }
             });
         }
+        /** the PC and this phone's login there: the lyrics widget asks Prism for lyrics too (your .lrc files, all its sources) */
+        @JavascriptInterface
+        public void link(String base, String token) {
+            if (base == null || token == null || !base.startsWith("http")) return;
+            getSharedPreferences(PREFS, MODE_PRIVATE).edit().putString("pc_base", base).putString("pc_token", token).apply();
+        }
         /** "Change the address" from the page (long-press on the logo, or a link) */
         @JavascriptInterface
         public void changeAddress() { runOnUiThread(() -> askAddress(null)); }

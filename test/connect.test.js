@@ -384,3 +384,29 @@ test('slow Wi-Fi: a seekable constant-bitrate MP3 at 320 / 192 / 128, the speed 
     assert.equal(big.status, small.status);
   } finally { await app.close(); }
 });
+
+test('the phone lyrics widget: lyrics for any song by title / artist / length (the library song with its .lrc when it is there)', async () => {
+  const { startServer } = require('../src/server');
+  const music = path.join(tmp('m'), 'm'); fs.mkdirSync(music, { recursive: true });
+  execFileSync('ffmpeg', ['-v', 'error', '-y', '-f', 'lavfi', '-i', 'sine=frequency=300:duration=5', '-metadata', 'title=Paper Moon', '-metadata', 'artist=The Lantern Club', path.join(music, 'a.mp3')]);
+  fs.writeFileSync(path.join(music, 'a.lrc'), '[00:00.50]First light\n[00:02.00]Second line\n');
+  const app = await startServer({ dataDir: tmp('data'), port: 0, autoScan: false, audioHelper: null, remoteHost: '127.0.0.1' });
+  const L = (u, b, m = b ? 'POST' : 'GET') => fetch(app.url + u, { method: m, headers: { 'Content-Type': 'application/json' }, body: b ? JSON.stringify(b) : undefined }).then((r) => r.json());
+  try {
+    await L('/api/library/add', { paths: [music] });
+    await L('/api/settings', { remote: { enabled: true, port: 0 }, lyrics: { online: false } }, 'PUT');
+    await L('/api/remote/password', { password: 'lantern-light' });
+    const R = 'http://127.0.0.1:' + app.remote.port;
+    const { token } = await (await fetch(R + '/r/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ password: 'lantern-light' }) })).json();
+    const get = (q) => fetch(`${R}/r/lyricsfor?${q}&t=${token}`).then(async (r) => Object.assign(await r.json(), { _s: r.status }));
+    // as Spotify / Samsung Music name it: other case, a "Remastered" suffix, a featured artist, the length a second off
+    const a = await get('title=paper%20moon%20-%20Remastered%202011&artist=The%20Lantern%20Club%2C%20Someone&duration=6');
+    assert.deepEqual([a.found, a.synced, a.source], [true, true, 'LRC file']);
+    assert.deepEqual(a.lines.filter((l) => l.text).map((l) => l.text), ['First light', 'Second line']);
+    // not in the library, online lookup off here: nothing (the phone then shows "...")
+    const b = await get('title=Not%20A%20Song&artist=Nobody&duration=200');
+    assert.equal(b.found, false);
+    assert.equal((await get('artist=Nobody'))._s, 400);
+    assert.equal((await fetch(`${R}/r/lyricsfor?title=x`)).status, 401);
+  } finally { await app.close(); }
+});

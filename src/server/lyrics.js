@@ -622,6 +622,29 @@ class LyricsService {
     return Object.assign(base, { error });
   }
 
+  /**
+   * Lyrics for a song that is not in the library (the phone's lyrics widget: whatever plays in Spotify, Samsung Music...): the online sources,
+   * in the same order, cached like the library's. meta: { title, artist, album, duration }.
+   */
+  async lookup(meta) {
+    const base = { found: false, source: '', synced: false, instrumental: false, lines: [], meta: {}, onlineEnabled: this.online(), error: '' };
+    const t = { id: '', title: String(meta.title || '').trim(), artist: String(meta.artist || '').trim(), album: String(meta.album || '').trim(), duration: Number(meta.duration) || 0 };
+    if (!this.online() || !t.title || !t.artist) return base;
+    const srcs = this.activeSources();
+    const ck = `ext|${t.artist.toLowerCase()}|${t.title.toLowerCase()}|${Math.round(t.duration)}|${srcs.join(',')}`;
+    const hit = this.cache.get().items[ck];
+    if (hit && (hit.miss ? Date.now() - hit.at < MISS_TTL_MS : true)) return hit.miss ? base : Object.assign(base, this._pack(hit.result));
+    const key = 'ext:' + ck;
+    if (!this.inflight.has(key)) {
+      this.inflight.set(key, this._search(t, srcs).then((r) => {
+        if (!r.failed.length) { this.cache.get().items[ck] = r.result ? { at: Date.now(), result: r.result } : { at: Date.now(), miss: true }; this._trim(); this.cache.saveSoon(); }
+        return r;
+      }).finally(() => this.inflight.delete(key)));
+    }
+    const r = await this.inflight.get(key);
+    return r.result ? Object.assign(base, this._pack(r.result)) : Object.assign(base, { error: r.failed.length ? 'Could not reach ' + r.failed[0] : '' });
+  }
+
   /** tries the online sources in order and stops at synced lyrics (or an instrumental); remembers the best plain answer on the way */
   async _search(track, srcs) {
     const failed = [];

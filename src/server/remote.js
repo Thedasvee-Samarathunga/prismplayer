@@ -335,6 +335,12 @@ class RemoteService {
         res.writeHead(200, { 'Content-Type': 'application/octet-stream', 'Content-Length': n, 'Cache-Control': 'no-store' });
         return res.end(PROBE.subarray(0, n));
       }
+      case '/r/lyricsfor': {                       // the phone's lyrics widget: lyrics for whatever plays on the phone (any music app)
+        const meta = { title: q.get('title') || '', artist: q.get('artist') || '', album: q.get('album') || '', duration: Number(q.get('duration')) || 0 };
+        if (!meta.title) return send(res, 400, { error: 'title needed' });
+        if (!this.o.lyricsFor) return send(res, 200, { found: false });
+        return send(res, 200, await this.o.lyricsFor(meta));
+      }
       case '/r/tracks': {                          // songs by id (stream mode fills in what it needs to play them)
         const ids = String(q.get('ids') || '').split(',').filter(Boolean).slice(0, 500);
         return send(res, 200, { tracks: ids.map((id) => this.o.library.get(id)).filter(Boolean).map(brief) });

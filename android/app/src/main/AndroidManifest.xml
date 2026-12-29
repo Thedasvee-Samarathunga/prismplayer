@@ -32,6 +32,39 @@
             </intent-filter>
         </activity>
 
+        <!-- the lyrics widget: resizable, any colour; tapping it opens its settings -->
+        <receiver
+            android:name=".LyricsWidget"
+            android:label="@string/widget_name"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/lyrics_widget_info" />
+        </receiver>
+        <activity
+            android:name=".WidgetConfigActivity"
+            android:label="@string/widget_name"
+            android:exported="true"
+            android:theme="@android:style/Theme.Material.NoActionBar"
+            android:taskAffinity="com.prism.remote.widget"
+            android:excludeFromRecents="true">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_CONFIGURE" />
+            </intent-filter>
+        </activity>
+        <!-- follows what plays in other apps (Spotify, Samsung Music...): Android shows other apps' playback only to a notification listener;
+             it reads no notifications -->
+        <service
+            android:name=".NowPlayingService"
+            android:label="Prism lyrics widget"
+            android:exported="true"
+            android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE">
+            <intent-filter>
+                <action android:name="android.service.notification.NotificationListenerService" />
+            </intent-filter>
+        </service>
+
         <service
             android:name=".PlaybackService"
             android:exported="false"

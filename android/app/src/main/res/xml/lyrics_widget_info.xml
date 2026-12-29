@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- resizable both ways from a single strip to the whole screen; settings optional (tap the widget for them) -->
+<appwidget-provider xmlns:android="http://schemas.android.com/apk/res/android"
+    android:initialLayout="@layout/widget_lyrics"
+    android:previewImage="@drawable/widget_preview"
+    android:description="@string/widget_description"
+    android:minWidth="110dp"
+    android:minHeight="40dp"
+    android:minResizeWidth="60dp"
+    android:minResizeHeight="30dp"
+    android:maxResizeWidth="2000dp"
+    android:maxResizeHeight="2000dp"
+    android:targetCellWidth="4"
+    android:targetCellHeight="1"
+    android:resizeMode="horizontal|vertical"
+    android:widgetCategory="home_screen|keyguard"
+    android:updatePeriodMillis="0"
+    android:configure="com.prism.remote.WidgetConfigActivity"
+    android:widgetFeatures="reconfigurable|configuration_optional" />

@@ -1,3 +1,16 @@
+Prism 2.4.0: a live lyrics widget for Android.
+- Prism Remote (the Android app) has a home-screen widget: the line being sung in whatever plays on the phone (Spotify, Samsung Music,
+  YouTube Music, Prism...), live, in Plus Jakarta Sans. "..." when there are no lyrics (and before the first line, in instrumental breaks,
+  when nothing plays). Fully resizable: from a one-line strip (the line alone) to a big block (the next lines below, the last one above).
+- Tap the widget for its settings: any text colour (presets, hue / saturation / brightness, or a hex code), left / centre / right,
+  a background behind the text, a soft shadow, and whether songs with only unsynced lyrics step through them (off: "...").
+- Lyrics from every source of the desktop app, in its order, on the phone itself (works away from home): LRCLIB, NetEase, QQ Music,
+  Musixmatch, then Genius (unsynced). Prism on the PC is asked too when the phone can reach it: a song in your library comes with your own
+  .lrc / tags / timing (new route /r/lyricsfor). Lyrics are cached on the phone.
+- It needs notification access once (Android's only way to see another app's playback; nothing is read from notifications). On Android 13+
+  an app installed outside the Play Store may first need "Allow restricted settings" (App info > the menu): the widget's settings explain it.
+- Light on the battery: the widget is redrawn exactly when the next line starts, not at all while paused or with the screen off.
+
 Prism 2.3.6: a proper music notification in the Android app.
 - The notification, the lock screen and Samsung's Now bar show the song's progress (its length and the exact position, sent on every
   change: play, pause, a jump, a new song, a stall) and the bar can be dragged to jump; the album is shown, the cover is sharper (512 px).

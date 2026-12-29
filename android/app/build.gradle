@@ -13,7 +13,7 @@ android {
         minSdk 26
         targetSdk 34
         versionCode((env['PRISM_VERSION_CODE'] ?: '1') as int)
-        versionName env['PRISM_VERSION_NAME'] ?: '2.3.4'
+        versionName env['PRISM_VERSION_NAME'] ?: '2.4.0'
     }
     signingConfigs {
         // release key from the environment (GitHub Actions secrets); without it the release build is signed with the debug key

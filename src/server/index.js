@@ -408,6 +408,20 @@ async function startServer(opts) {
   const remote = new RemoteService({ dataDir, getSettings, library, uiDir, host: opts.remoteHost, coverFor: (t, size) => covers.get(t, bucket(size)),
     palette: (t, vivid) => paletteStore.get().items[`${t.id}|${t.mtime}|${vivid ? 'v' : 's'}`] || null, backdrop: (req, res, t, q) => serveBackdrop(req, res, t, q),
     lyrics: (t, o) => lyrics.get(t, o),
+    // the phone's lyrics widget: the song from the library when it is there (its .lrc, its tags, its timing), otherwise the online sources
+    lyricsFor: (meta) => {
+      const n = (s) => String(s || '').toLowerCase().replace(/\s*[([].*?[)\]]/g, '').replace(/\s+-\s+.*$/, '').replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+      const ti = n(meta.title), ar = n(meta.artist);
+      let best = null;
+      for (const t of library.tracks.values()) {
+        if (n(t.title) !== ti) continue;
+        const a = n(t.artist || t.albumArtist);
+        if (a !== ar && !a.includes(ar) && !ar.includes(a)) continue;
+        if (meta.duration && t.duration && Math.abs(t.duration - meta.duration) > 3) continue;
+        best = t; break;
+      }
+      return best ? lyrics.get(best) : lyrics.lookup(meta);
+    },
     // stream mode: the file itself when the phone can play it (seekable with Range), otherwise a lossless virtual WAV (at most 96 kHz, 2 channels)
     audio: (req, res, t, original, kbps) => (kbps ? serveMp3(req, res, t, kbps)
       : original ? serveFile(req, res, t.path, ff.MIME[path.extname(t.path).toLowerCase()] || 'application/octet-stream') : serveTranscoded(req, res, t, { maxRate: 96000 })),

@@ -1128,6 +1128,7 @@ let token = '';
     if (mode === 'stream' && spCur()) spSrc(spCur(), SP.seekTo, false);         // back where it was, paused (a phone only starts sound after a tap)
     if (mode === 'stream' && SP.q.some((x) => !x.wk)) fillIn(SP.q.filter((x) => !x.wk).map((x) => x.id).slice(0, 500));   // lists saved by older versions: what each song costs
     setTimeout(() => probe(true), 1500);         // the link, measured early (ready when Stream is switched on)
+    if (window.PrismApp && window.PrismApp.link) { try { window.PrismApp.link(location.origin, token); } catch (_) {} }    // the app's lyrics widget asks this PC too
     refresh(); poll();
   }
   if (token) start(); else showLogin();
