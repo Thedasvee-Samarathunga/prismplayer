@@ -28,6 +28,12 @@ import java.util.concurrent.Executors;
 public class NowPlayingService extends NotificationListenerService {
     static NowPlayingService instance;
 
+    /** the app's home screen, while it is open: the song and the line being sung (title, artist, line; "..." when there is none) */
+    interface Listener { void onNowPlaying(String title, String artist, String line, String next); }
+    private static Listener listener;
+    static void listen(Listener l) { listener = l; NowPlayingService s = instance; if (s != null) s.refresh(); else if (l != null) l.onNowPlaying("", "", LyricsWidget.DOTS, ""); }
+    private boolean wanted() { return listener != null || LyricsWidget.ids(this).length > 0; }
+
     private final Handler main = new Handler(Looper.getMainLooper());
     private final ExecutorService work = Executors.newSingleThreadExecutor();
     private MediaSessionManager sessions;
@@ -118,7 +124,7 @@ public class NowPlayingService extends NotificationListenerService {
 
     /** the lyrics of the song that plays, fetched once (and only when there is a widget to show them) */
     private void fetch() {
-        if (song == null || loading || songKey.equals(fetchedKey) || LyricsWidget.ids(this).length == 0) return;
+        if (song == null || loading || songKey.equals(fetchedKey) || !wanted()) return;
         loading = true;
         final int my = ++gen;
         final LyricsFinder.Song s = song;
@@ -148,12 +154,23 @@ public class NowPlayingService extends NotificationListenerService {
     void refresh() {
         main.removeCallbacks(tick);
         int[] ids = LyricsWidget.ids(this);
-        if (ids.length == 0) return;
+        if (!wanted()) return;
         if (!songKey.equals(fetchedKey)) fetch();
         if (!screenOn) return;                                    // the screen is off: nothing to draw; drawn again when it comes on
         long pos = position() + 120;                              // a hair early: the redraw lands as the line starts
         boolean play = playing(ctl);
         long next = -1;
+        if (listener != null) {                                   // the home screen
+            String line = LyricsWidget.DOTS, after = "";
+            if (lyrics != null && lyrics.synced && lyrics.hasText()) {
+                int at = lyrics.indexAt(pos);
+                if (at >= 0 && !lyrics.lines.get(at).text.isEmpty()) line = lyrics.lines.get(at).text;
+                for (int i = at + 1; i < lyrics.lines.size(); i++) if (!lyrics.lines.get(i).text.isEmpty()) { after = lyrics.lines.get(i).text; break; }
+                long nt = at + 1 < lyrics.lines.size() ? lyrics.lines.get(at + 1).ms : -1;
+                if (nt > 0) next = nt - pos;
+            }
+            try { listener.onNowPlaying(song != null ? song.title : "", song != null ? song.artist : "", line, after); } catch (Exception ignored) { }
+        }
         for (int id : ids) {
             LyricsWidget.Style st = LyricsWidget.Style.of(this, id);
             LyricsWidget.View v = new LyricsWidget.View();

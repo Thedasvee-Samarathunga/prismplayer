@@ -1,3 +1,12 @@
+Prism 2.4.1: the Android app opens on a home screen.
+- No address to type at the start: the app opens on its home screen with
+  - Now playing: the song playing on the phone (any app) and the line being sung, live ("..." when there are no lyrics);
+  - Remote: "Find my PC" looks for Prism on the Wi-Fi by itself (2 to 3 s; several PCs: pick one), "Type the address" stays as the fallback;
+    once found, "Open the remote". The Remote keeps running behind the home screen (Stream mode plays on), back from the Remote = home;
+  - Lyrics widget: notification access, "Add to home screen" (straight from the app), the widget's settings.
+- The music notification opens the Remote; the Remote page shows a home button inside the app.
+- Needs the new APK (Android build 5 or later); the home button on the Remote page needs Prism 2.4.1 on the PC.
+
 Prism 2.4.0: a live lyrics widget for Android.
 - Prism Remote (the Android app) has a home-screen widget: the line being sung in whatever plays on the phone (Spotify, Samsung Music,
   YouTube Music, Prism...), live, in Plus Jakarta Sans. "..." when there are no lyrics (and before the first line, in instrumental breaks,
