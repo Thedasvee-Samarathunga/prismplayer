@@ -75,6 +75,7 @@ public class LyricsWidget extends AppWidgetProvider {
     static void refresh(Context c) {
         NowPlayingService s = NowPlayingService.instance;
         if (s != null) { s.refresh(); return; }
+        NowPlayingService.ensureConnected(c);
         boolean access = NowPlayingService.hasAccess(c);
         show(c, null, access ? View.dots("") : View.dots("Tap to set up"));
     }

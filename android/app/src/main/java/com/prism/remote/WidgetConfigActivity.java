@@ -155,6 +155,7 @@ public class WidgetConfigActivity extends Activity {
     @Override
     protected void onResume() {
         super.onResume();
+        NowPlayingService.ensureConnected(this);
         boolean ok = NowPlayingService.hasAccess(this);
         access.setText(ok ? "Following the music on this phone. Tap the widget any time to change it."
                 : "To see what plays in other apps, Prism needs notification access (Android's only way; Prism reads no notifications).\n\n"

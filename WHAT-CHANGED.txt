@@ -1,3 +1,12 @@
+Prism 2.4.3: the lyrics widget keeps following the music.
+- Fixed: after a while (Samsung's battery care putting the app to sleep, an app update, the app ended in the background) Android could
+  disconnect the part that sees what plays, and it stayed disconnected: "Nothing is playing" while music played, the widget on "...".
+  The app now asks Android to reconnect it at once when that happens, and again whenever the app or a widget's settings open, a widget is
+  added or every 30 minutes; if Android does not, it switches the service off and on, which makes Android connect it.
+- An error while drawing the widget or choosing the music app can no longer stop it (it tries again a moment later).
+- The home screen says "Connecting to your music apps…" while it is not connected (not "Nothing is playing"), and offers
+  "Keep Prism running": Android's question to leave Prism out of battery sleep (recommended on Samsung).
+
 Prism 2.4.2: lyrics scroll smoothly on Android.
 - The lyrics widget: a new line scrolls in (the lines slide up as the next one glides into place, with a fade) instead of jumping.
   It is drawn only when the line changes (a lighter widget: before, it was redrawn every few seconds even on the same line).

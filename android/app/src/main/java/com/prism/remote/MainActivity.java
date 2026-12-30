@@ -65,7 +65,7 @@ public class MainActivity extends Activity {
     // home screen parts
     private LinearLayout nowCard;
     private TextView nowSong, nowLine, nowNext, remoteStatus, widgetStatus;
-    private Button remoteMain, remoteFind, remoteType, widgetAdd, widgetAccess, widgetSettings;
+    private Button remoteMain, remoteFind, remoteType, widgetAdd, widgetAccess, widgetSettings, widgetBattery;
 
     @Override
     protected void onCreate(Bundle saved) {
@@ -142,6 +142,8 @@ public class MainActivity extends Activity {
         wc.addView(widgetStatus);
         widgetAccess = button("Allow access", true, v -> openAccess());
         wc.addView(widgetAccess, wide());
+        widgetBattery = button("Keep Prism running", true, v -> keepRunning());
+        wc.addView(widgetBattery, wide());
         LinearLayout wr = new LinearLayout(this);
         widgetAdd = button("Add to home screen", false, v -> pinWidget());
         widgetSettings = button("Widget settings", false, v -> widgetSettings());
@@ -167,6 +169,10 @@ public class MainActivity extends Activity {
         widgetStatus.setText(!access ? "Needs notification access once (Android's only way to see another app's music; nothing is read from your notifications)."
                 : widgets > 0 ? "On your home screen" + (widgets > 1 ? " (" + widgets + " widgets)" : "") + ". Tap a widget for its colours and style." : "Ready. Add it to your home screen.");
         widgetAccess.setVisibility(access ? View.GONE : View.VISIBLE);
+        boolean awake = ((android.os.PowerManager) getSystemService(POWER_SERVICE)).isIgnoringBatteryOptimizations(getPackageName());
+        widgetBattery.setVisibility(access && !awake ? View.VISIBLE : View.GONE);
+        if (access && !awake) widgetStatus.setText(widgetStatus.getText() + "\n\nSamsung's battery care can put Prism to sleep after a while, and then the lyrics stop following the music. "
+                + "Keep Prism running to stop that (also: Settings › Battery › Background usage limits: Prism should not be in Sleeping apps).");
         boolean canPin = AppWidgetManager.getInstance(this).isRequestPinAppWidgetSupported();
         widgetAdd.setVisibility(canPin ? View.VISIBLE : View.GONE);
         widgetSettings.setVisibility(widgets > 0 ? View.VISIBLE : View.GONE);
@@ -174,6 +180,7 @@ public class MainActivity extends Activity {
     }
 
     private void showHome() {
+        NowPlayingService.ensureConnected(this);
         inRemote = false;
         home.setVisibility(View.VISIBLE);
         remoteBox.setVisibility(View.GONE);
@@ -184,7 +191,8 @@ public class MainActivity extends Activity {
 
     private void onNowPlaying(String title, String artist, String line, String next) {
         main.post(() -> {
-            nowSong.setText(title.isEmpty() ? "Nothing is playing on this phone" : artist.isEmpty() ? title : title + "  ·  " + artist);
+            boolean down = NowPlayingService.instance == null && NowPlayingService.hasAccess(this);      // access given, but Android has not connected it (yet)
+            nowSong.setText(title.isEmpty() ? (down ? "Connecting to your music apps…" : "Nothing is playing on this phone") : artist.isEmpty() ? title : title + "  ·  " + artist);
             String l = line.isEmpty() ? LyricsWidget.DOTS : line;
             if (l.contentEquals(nowLine.getText()) && next.contentEquals(nowNext.getText())) return;
             // a smooth scroll: the lines slide up and fade out, the new ones slide up into place
@@ -212,6 +220,11 @@ public class MainActivity extends Activity {
         if (Build.VERSION.SDK_INT >= 33) main.postDelayed(() -> {
             if (!NowPlayingService.hasAccess(this)) toastLong("If Android says it is restricted: App info, ⋮ at the top right, \"Allow restricted settings\", then Allow access again.");
         }, 600);
+    }
+    /** asks Android (once, with a yes from the user) not to put Prism to sleep: the lyrics keep following the music */
+    private void keepRunning() {
+        try { startActivity(new Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:" + getPackageName()))); }
+        catch (Exception e) { try { startActivity(new Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)); } catch (Exception ignored) { } }
     }
     private void pinWidget() {
         AppWidgetManager m = AppWidgetManager.getInstance(this);

@@ -34,6 +34,31 @@ public class NowPlayingService extends NotificationListenerService {
     static void listen(Listener l) { listener = l; NowPlayingService s = instance; if (s != null) s.refresh(); else if (l != null) l.onNowPlaying("", "", LyricsWidget.DOTS, ""); }
     private boolean wanted() { return listener != null || LyricsWidget.ids(this).length > 0; }
 
+    /**
+     * Connected? Android can drop a notification listener (Samsung's battery care putting the app to sleep, an app update, the process
+     * ended) and does not always bring it back by itself. This asks Android to connect it again; if it still has not after a few seconds,
+     * it switches the service off and on, which makes Android connect it. Asked at most every 20 s.
+     */
+    private static long rebindAt;
+    static void ensureConnected(Context c) {
+        if (instance != null || !hasAccess(c)) return;
+        long now = SystemClock.elapsedRealtime();
+        if (now - rebindAt < 20000) return;
+        rebindAt = now;
+        Context app = c.getApplicationContext();
+        ComponentName cn = new ComponentName(app, NowPlayingService.class);
+        try { requestRebind(cn); } catch (Exception ignored) { }
+        new Handler(Looper.getMainLooper()).postDelayed(() -> {
+            if (instance != null || !hasAccess(app)) return;
+            android.content.pm.PackageManager pm = app.getPackageManager();
+            try {
+                pm.setComponentEnabledSetting(cn, android.content.pm.PackageManager.COMPONENT_ENABLED_STATE_DISABLED, android.content.pm.PackageManager.DONT_KILL_APP);
+                pm.setComponentEnabledSetting(cn, android.content.pm.PackageManager.COMPONENT_ENABLED_STATE_ENABLED, android.content.pm.PackageManager.DONT_KILL_APP);
+                requestRebind(cn);
+            } catch (Exception ignored) { }
+        }, 4000);
+    }
+
     private final Handler main = new Handler(Looper.getMainLooper());
     private final ExecutorService work = Executors.newSingleThreadExecutor();
     private MediaSessionManager sessions;
@@ -48,7 +73,8 @@ public class NowPlayingService extends NotificationListenerService {
 
     static boolean hasAccess(Context c) {
         String on = Settings.Secure.getString(c.getContentResolver(), "enabled_notification_listeners");
-        return on != null && on.contains(new ComponentName(c, NowPlayingService.class).flattenToString());
+        ComponentName cn = new ComponentName(c, NowPlayingService.class);
+        return on != null && (on.contains(cn.flattenToString()) || on.contains(cn.flattenToShortString()));     // (some phones keep the short form)
     }
 
     private final MediaSessionManager.OnActiveSessionsChangedListener changed = this::pick;
@@ -78,6 +104,7 @@ public class NowPlayingService extends NotificationListenerService {
 
     @Override
     public void onListenerDisconnected() {
+        try { requestRebind(new ComponentName(this, NowPlayingService.class)); } catch (Exception ignored) { }    // ask to be connected again at once
         main.removeCallbacks(tick);
         try { sessions.removeOnActiveSessionsChangedListener(changed); } catch (Exception ignored) { }
         try { unregisterReceiver(screen); } catch (Exception ignored) { }
@@ -94,6 +121,9 @@ public class NowPlayingService extends NotificationListenerService {
 
     /** the session to follow: the one playing (the most recent first), else the most recent one */
     private void pick(List<MediaController> list) {
+        try { pickNow(list); } catch (Throwable t) { android.util.Log.w("Prism", "choosing the music app", t); }
+    }
+    private void pickNow(List<MediaController> list) {
         try { if (list == null) list = sessions.getActiveSessions(me); } catch (SecurityException e) { list = null; }
         MediaController best = null;
         if (list != null) {
@@ -152,6 +182,12 @@ public class NowPlayingService extends NotificationListenerService {
 
     /** draws the widgets for this moment and books the next redraw (the next line's start) */
     void refresh() {
+        try { refreshNow(); } catch (Throwable t) {
+            android.util.Log.w("Prism", "drawing the lyrics", t);
+            main.removeCallbacks(tick); main.postDelayed(tick, 3000);          // try again in a moment
+        }
+    }
+    private void refreshNow() {
         main.removeCallbacks(tick);
         int[] ids = LyricsWidget.ids(this);
         if (!wanted()) return;
